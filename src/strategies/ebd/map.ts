@@ -16,6 +16,8 @@ export function liveParts(event: MapEvent): MapPart[] {
 
 /** The completion criterion of an event goal, rebuilt from the map whenever a part changes. */
 export function doneWhenOf(event: MapEvent): string {
+  const essential = event.parts.filter((p) => p.priority === "essential" && p.origin === "assumed");
+  if (essential.length) return `Answer or refute with evidence: ${essential.map((p) => p.text).join(" ")}`;
   return `Covers, as far as the sources report them: ${liveParts(event).map((p) => p.text).join("; ")}.`;
 }
 
@@ -35,24 +37,21 @@ export function syncGoal(goal: Goal, event: MapEvent): void {
   goal.evidence = [...new Set([...goal.evidence, ...confirmed.flatMap((p) => p.evidence)])];
 }
 
-/**
- * The share of an event's parts that must be confirmed for the event to count as researched.
- * Below it the goal gets its second attempt; from it on, the parts still assumed are left as
- * unfound. In the first live runs (2026-11-11) every event goal that had confirmed 3 or 4 of 5
- * parts was retried for the last one or two, and the retries of the flight run found none of them,
- * while the last researchers went to them instead of new questions.
- */
-export const EVENT_COVERED = 0.5;
-
-/** Has the research confirmed enough of the event's parts? */
-export function isCovered(event: MapEvent): boolean {
-  const live = liveParts(event);
-  return live.length > 0 && live.filter((p) => p.status === "confirmed").length >= live.length * EVENT_COVERED;
+/** Only unanswered essential questions can justify sending this researcher back.
+ * A cited refutation resolves the original question, including when its answer is negative. */
+export function missingEssentials(event: MapEvent): MapPart[] {
+  return event.parts.filter((p) => p.priority === "essential" && p.status !== "confirmed" && p.status !== "refuted");
 }
 
-/** The parts no source reported, once the event counts as researched: they are not searched again. */
-export function closeEvent(event: MapEvent, round: number): MapPart[] {
-  const open = event.parts.filter((p) => p.status === "assumed");
+export function isCovered(event: MapEvent): boolean {
+  if (event.parts.some((p) => p.priority === "essential")) return missingEssentials(event).length === 0;
+  // A context-only goal has no essential questions. It must still yield some evidence.
+  return event.parts.some((p) => p.status === "confirmed");
+}
+
+/** Keep secondary gaps visible in the record but out of the next brief. */
+export function closeExtras(event: MapEvent, round: number): MapPart[] {
+  const open = event.parts.filter((p) => p.status === "assumed" && p.priority !== "essential");
   for (const p of open) Object.assign(p, { status: "unfound", by: "round analyst", round });
   return open;
 }
@@ -78,7 +77,7 @@ export function overwritePart(map: EnvironmentMap, partId: string, evidence: str
   part.by = by;
   part.round = round;
   if (part.correction) {
-    event.parts.push({ id: nextPartId(map), text: part.correction.slice(0, FOUND_PART_MAX), kind: part.kind, origin: "found", status: "confirmed", evidence, correction: null, replaces: part.id, by, round });
+    event.parts.push({ id: nextPartId(map), text: part.correction.slice(0, FOUND_PART_MAX), kind: part.kind, priority: part.priority ?? "supporting", origin: "found", status: "confirmed", evidence, correction: null, replaces: part.id, by, round });
   }
   return true;
 }

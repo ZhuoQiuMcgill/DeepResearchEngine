@@ -329,6 +329,10 @@ export function askedParts(state: Pick<EbdState, "map">, goal: Goal): MapPart[] 
   return (eventOf(state, goal)?.parts ?? []).filter((p) => p.status === "assumed");
 }
 
+function questionText(part: MapPart): string {
+  return part.priority ? `(${part.priority}) ${part.text}` : part.text;
+}
+
 /**
  * Section 21: the goals of a brief whose planned parts are asked as key questions, one per part.
  * The goals are taken in rank order, and a goal is asked by part while the
@@ -452,8 +456,9 @@ export function briefFor(group: Group, position: number, state: EbdState): Resea
     const parts = event
       ? byPart.has(g.id)
         ? [`For [${g.id}], the objective is: ${g.text} ${PLAN_QUESTIONS_INSTRUCTION}`]
-        : [`For [${g.id}], the plan expects an answer to cover these questions: ${event.parts.filter((p) => p.status !== "refuted").map((p) => p.text).join(" ")} ${PLANNED_PARTS_INSTRUCTION}`]
+        : [`For [${g.id}], the plan expects an answer to cover these questions: ${askedParts(state, g).map(questionText).join(" ")} ${PLANNED_PARTS_INSTRUCTION}`]
       : [`For [${g.id}], a sufficient answer contains: ${g.doneWhen}`];
+    if (event?.requirement) parts.push(`Answer requirement for [${g.id}] — ${event.requirement} Give essential questions first claim on the search budget. Use optional questions only if time permits.`);
     if (g.kind === "verify") parts.push(`${VERIFY_INSTRUCTION}${claimOf(g, a)}`);
     if (g.kind === "settle") parts.push(settleInstruction(g, state.conflicts, state));
     if (g.retryNote) parts.push(g.retryNote);
@@ -468,7 +473,7 @@ export function briefFor(group: Group, position: number, state: EbdState): Resea
     objective: goals.length === 1 ? goals[0]!.text : `Answer the key questions below about "${objectText}".`,
     keyQuestions: goals.flatMap((g) => {
       // Section 21: each key question is asked under its goal's ID, so its notes section maps to the goal.
-      if (byPart.has(g.id)) return askedParts(state, g).map((p) => `[${g.id}] ${p.text}`);
+      if (byPart.has(g.id)) return askedParts(state, g).map((p) => `[${g.id}] ${questionText(p)}`);
       return [`[${g.id}] ${g.text}${g.missing.length && g.attempts > 0 ? ` Still missing: ${g.missing.join("; ")}` : ""}`];
     }),
     constraints: [...frameConstraints(a, refutedDates), ...readingConstraints(a, goals.flatMap((g) => g.objectIds)), ...defaultConstraints(a), ...notStatedConstraints(state), ...directiveLines(a, "researchers")],

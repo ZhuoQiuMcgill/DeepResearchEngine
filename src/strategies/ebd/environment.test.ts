@@ -168,7 +168,7 @@ describe("init: the plan from the environment analysis", () => {
     expect(s.plan).toEqual({ notStated: PLAN.not_stated });
     expect(step.decision.rationale).toContain("Environment analysis (one call, accepted after 1 attempt(s)): 4 main part(s) of the answer with 10 key questions, 2 claim(s) of the question.");
     expect(step.decision.rationale).toContain("Claims to check: A1");
-    expect(step.decision.rationale).toContain("Taken as given, because they only restate what the question asks about: A2");
+    expect(step.decision.rationale).toContain("Taken as given in the request: A2");
   });
 
   it("gives each necessary part a researcher, asks the check at the head of one of them, and tells the researcher what the questions are", async () => {
@@ -183,7 +183,7 @@ describe("init: the plan from the environment analysis", () => {
     expect(carrier.instructions).toContain(VERIFY_INSTRUCTION);
     // The key questions are asked as the analyst wrote them, under their goal's ID.
     const closure = briefs.find((b) => (b.tag ?? "").split(",").includes("Q3"))!;
-    expect(closure.keyQuestions).toEqual(expect.arrayContaining(PLAN.parts[0]!.questions.map((x) => `[Q3] ${x.text}`)));
+    expect(closure.keyQuestions).toEqual(expect.arrayContaining(PLAN.parts[0]!.questions.map((x, i) => `[Q3] (${i === 0 ? "essential" : "supporting"}) ${x.text}`)));
     expect(closure.instructions).toContain(`For [Q3], the objective is: ${PLAN.parts[0]!.objective} ${PLAN_QUESTIONS_INSTRUCTION}`);
     expect(closure.constraints).toContain(`Not stated by the client: ${PLAN.not_stated[0]}`);
     for (const b of briefs) expect(b.keyQuestions.length).toBeLessThanOrEqual(6);
@@ -196,18 +196,35 @@ describe("init: the plan from the environment analysis", () => {
     const { model, calls } = planner(PLAN);
     const step = await create().init({ question: QUESTION }, ctx(model));
     expect(calls).toEqual([PLAN_TOOL]);
-    expect(step.decision.briefs.some((b) => b.keyQuestions.includes(`[Q4] ${PLAN.parts[1]!.questions[0]!.text}`))).toBe(true);
+    expect(step.decision.briefs.some((b) => b.keyQuestions.includes(`[Q4] (essential) ${PLAN.parts[1]!.questions[0]!.text}`))).toBe(true);
   });
 
-  it("at most four parts are necessary, and a plan without a necessary part gets one", async () => {
+  it("keeps five necessary parts even with four researchers per round, and promotes one when none is necessary", async () => {
     const five = clone();
     five.parts = [...five.parts.map((p) => ({ ...p, need: "necessary" as const })), { ...five.parts[3]!, name: "Fifth", need: "necessary" as const }];
     const a = await create().init({ question: QUESTION }, ctx(planner(five).model));
-    expect((a.state as EbdState).goals.filter((g) => g.origin.type === "assumed").map((g) => g.need)).toEqual(["necessary", "necessary", "necessary", "necessary", "completing"]);
+    expect((a.state as EbdState).goals.filter((g) => g.origin.type === "assumed").map((g) => g.need)).toEqual(Array(5).fill("necessary"));
+    expect(a.decision.briefs.length).toBeLessThanOrEqual(4);
     const none = clone();
     none.parts = none.parts.map((p) => ({ ...p, need: "completing" as const }));
     const b = await create().init({ question: QUESTION }, ctx(planner(none).model));
     expect((b.state as EbdState).goals.filter((g) => g.origin.type === "assumed").map((g) => g.need)).toEqual(["necessary", "completing", "completing", "completing"]);
+    expect((b.state as EbdState).map!.events[0]!.parts.map((p) => p.priority)).toEqual(["essential", "supporting", "supporting"]);
+  });
+
+  it("keeps a late essential question ahead of optional detail when trimming and promotes its part", async () => {
+    const plan = clone();
+    const last = plan.parts[3]!;
+    last.questions = [
+      ...Array.from({ length: PLAN_LIMITS.questions }, (_, i) => ({ ...q(`What is alternative ${i + 1} in Ashby?`), priority: "optional" as const })),
+      { ...last.questions[0]!, priority: "essential" },
+    ];
+    const step = await create().init({ question: QUESTION }, ctx(planner(plan).model));
+    const state = step.state as EbdState;
+    const event = state.map!.events[3]!;
+    expect(event.parts).toHaveLength(PLAN_LIMITS.questions);
+    expect(event.parts[0]).toMatchObject({ priority: "essential", text: last.questions.at(-1)!.text });
+    expect(state.goals.find((g) => g.id === event.goalId)?.need).toBe("necessary");
   });
 
   it("confirms a non-research request before stopping without briefs", async () => {
@@ -295,7 +312,7 @@ const research = async (_q: string, brief: ResearchBrief): Promise<ResearchResul
   diagnostics: [],
 });
 
-/** The round analyst: every key question listed under "Judge only" is met by the goal's first finding. */
+/** The round analyst cites both independent findings for the claim and one for each key question. */
 function judge(message: string) {
   const judgments = block(message, "served_goals")
     .split(/\n(?=### )/)
@@ -305,7 +322,7 @@ function judge(message: string) {
       const first = findings[0]?.id;
       const claims = [...g.matchAll(/^- (A\d+): /gm)].map((m) => m[1]!);
       const planned = /^Judge only: (.*)$/m.exec(g)?.[1];
-      const parts = planned !== undefined ? planned.split(", ").filter((p) => /^M\d+$/.test(p)).map((p) => ({ part: `${p} answered`, met: Boolean(first), evidence: first ? [first] : [] })) : [{ part: "the claim", met: Boolean(first), evidence: first ? [first] : [] }];
+      const parts = planned !== undefined ? planned.split(", ").filter((p) => /^M\d+$/.test(p)).map((p) => ({ part: `${p} answered`, met: Boolean(first), evidence: first ? [first] : [] })) : [{ part: "the claim", met: Boolean(first), evidence: findings.slice(0, 2).map((f) => f.id) }];
       return { goal_id: id, parts, outcome: first ? "answered" : "not_found", verdicts: claims.map((c) => ({ claim_id: c, verdict: findings.some((f) => f.text.includes("CONTRADICTS")) ? "contradicted" : "supported" })), missing: [] };
     });
   return { judgments, proposals: [] };
@@ -341,7 +358,7 @@ describe("a whole run from the environment analysis, through the skeleton", () =
     const final = await graph.invoke(initialState(QUESTION), { recursionLimit: 100 });
     const state = final.strategyState as EbdState;
     expect(final.stopReason).toBe("strategy-stop");
-    expect(state.stop).toMatchObject({ kind: "complete" });
+    expect(state.stop, state.stop?.reason).toMatchObject({ kind: "complete" });
     expect(state.problems).toEqual([]);
     expect(calls[0]).toBe(PLAN_TOOL);
     expect(calls.filter((c) => c === PLAN_TOOL)).toHaveLength(1);
@@ -365,5 +382,105 @@ describe("a whole run from the environment analysis, through the skeleton", () =
     // No goal waited behind the check, so nothing was cancelled with it.
     expect(state.goals.filter((g) => g.status === "moot")).toEqual([]);
     expect(synthesis!.material.map((m) => m.label)).toEqual(expect.arrayContaining(PLAN.parts.slice(0, 3).map((p) => p.objective)));
+  });
+});
+
+describe("answer requirements across rounds", () => {
+  const requirement = "Identify the decision and explain why the library closed.";
+  const essential = "What reason did Ashby council record for closing the public library?";
+  const supporting = "How many people visited the library in 2018?";
+  const optional = "What happened to the former library building?";
+  const correction = "The library remained open.";
+
+  // One planned goal (Q2), with the essential question (M1) deliberately supplied last.
+  async function run(first: ("met" | "missing" | "refuted")[], { researchersTotal = 3, maxAttempts = 2 } = {}) {
+    const plan = clone();
+    plan.claims = [];
+    plan.parts = [{
+      ...plan.parts[0]!, requirement,
+      questions: [
+        { ...q(optional), priority: "optional" },
+        { ...q(supporting), priority: "supporting" },
+        { ...q("What was the library budget in 2018?"), priority: "supporting" },
+        { ...q(essential), priority: "essential" },
+      ],
+    }];
+    const reply = (round: number, results: typeof first) => ({
+      judgments: [{
+        goal_id: "Q2",
+        parts: results.map((result, i) => ({
+          part: `M${i + 1}`, met: result === "met",
+          evidence: result === "missing" ? [] : [`r${round}-b1-f${i * 2 + 1}`],
+          ...(result === "refuted" ? { refuted: true, correction } : {}),
+        })),
+        outcome: results.every((r) => r === "met") ? "answered" : results.includes("met") ? "partial" : "not_found",
+        missing: [], verdicts: [],
+      }],
+      proposals: [],
+    });
+    const { model } = planner(plan, { conflicts: [] }, reply(1, first), { conflicts: [] }, reply(2, ["met"]));
+    const decisions: DecisionRecord[] = [];
+    const graph = buildResearchGraph({
+      strategy: create({ maxAttempts }), strategyModel: model, research,
+      write: async () => ({ report: "report", diagnostics: [] }),
+      limits: { researchersTotal, toolCallsPerResearcher: 12 },
+      maxRounds: 6, concurrency: 4, runId: "t", today: TODAY,
+      hooks: { onDecision: (d) => void decisions.push(d) },
+    });
+    const final = await graph.invoke(initialState(QUESTION), { recursionLimit: 100 });
+    const state = final.strategyState as EbdState;
+    expect(state.problems).toEqual([]);
+    return { state, briefs: decisions.flatMap((d) => d.accepted), stop: final.stopReason, guidance: final.synthesis!.guidance! };
+  }
+
+  it("retries only the missing essential question even when three of four are met", async () => {
+    const { state, briefs, guidance } = await run(["missing", "met", "met", "met"]);
+    expect(briefs).toHaveLength(2);
+    expect(briefs[0]!.instructions).toContain(requirement);
+    expect(briefs[0]!.keyQuestions[0]).toBe(`[Q2] (essential) ${essential}`);
+    expect(briefs[1]!.keyQuestions).toEqual([`[Q2] (essential) ${essential}`]);
+    expect(state.stop).toMatchObject({ kind: "complete", round: 2 });
+    expect(state.map!.events[0]!.parts[0]).toMatchObject({ status: "confirmed", evidence: ["r2-b1-f1"] });
+    expect(guidance).toContain(requirement);
+    expect(guidance).not.toContain(essential);
+  });
+
+  it("allows one focused attempt after a first round with no progress", async () => {
+    const { state, briefs } = await run(["missing", "missing", "missing", "missing"]);
+    expect(briefs[1]!.keyQuestions).toEqual([`[Q2] (essential) ${essential}`]);
+    expect(state.stop).toMatchObject({ kind: "complete", round: 2 });
+  });
+
+  it("finishes after one essential answer even when three secondary questions are unmet", async () => {
+    const { state, briefs, guidance } = await run(["met", "missing", "missing", "missing"]);
+    expect(briefs).toHaveLength(1);
+    expect(state.stop).toMatchObject({ kind: "complete", round: 1 });
+    expect(state.map!.events[0]!.parts.map((p) => p.status)).toEqual(["confirmed", "unfound", "unfound", "unfound"]);
+    expect(guidance).not.toContain(supporting);
+    expect(guidance).not.toContain(optional);
+  });
+
+  it("accepts a cited refutation and keeps the priority of the correction", async () => {
+    const { state, guidance } = await run(["refuted", "missing", "missing", "missing"]);
+    expect(state.stop).toMatchObject({ kind: "complete", round: 1 });
+    expect(state.map!.events[0]!.parts.at(-1)).toMatchObject({ text: correction, replaces: "M1", status: "confirmed", priority: "essential" });
+    expect(guidance).not.toContain(essential);
+  });
+
+  it("exposes an unresolved requirement after the attempt limit", async () => {
+    const { state, briefs, guidance } = await run(["missing", "met", "missing", "missing"], { maxAttempts: 1 });
+    expect(briefs).toHaveLength(1);
+    expect(state.stop).toMatchObject({ kind: "saturated", reason: expect.stringContaining("Q2 (exhausted)") });
+    expect(guidance).toContain(essential);
+    expect(guidance).not.toContain(optional);
+  });
+
+  it("keeps the research budget binding and reports the essential gap", async () => {
+    const { state, briefs, stop, guidance } = await run(["missing", "missing", "missing", "missing"], { researchersTotal: 1 });
+    expect(briefs).toHaveLength(1);
+    expect(stop).toBe("budget-exhausted");
+    expect(state.stop).toMatchObject({ kind: "budget" });
+    expect(guidance).toContain(essential);
+    expect(guidance).not.toContain(supporting);
   });
 });

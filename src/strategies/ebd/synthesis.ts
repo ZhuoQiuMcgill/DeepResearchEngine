@@ -5,16 +5,13 @@
  * analysis (verdicts on the question's claims, conflicts, evidence status) goes
  * to the guidance, never into the material.
  *
- * The writer is told only what the notes do not show (design section 20): a
- * claim of the question that the evidence contradicts, and at most three critical
- * conflicts, each treated where it arises. Since 2026-11-20 (section 34) it also
- * gets the plan's main parts as a suggested outline, a line on the question's
- * main terms and a line on sources; the reading of the question, the assumed
- * purpose, time and place, and a line for a claim the evidence leaves open are
- * no longer sent.
+ * Guidance includes the requirements for the answer, essential evidence
+ * gaps, contradicted claims and up to three critical conflicts. The plan's
+ * main parts supply a suggested outline.
  */
 import type { SynthesisInput } from "../../core/index.js";
 import { directiveLines } from "./briefs.js";
+import { missingEssentials } from "./map.js";
 import { assumptionVerdicts, endedByFailures, synthesisQuestions } from "./goals.js";
 import { eventOf, isCritical, type Conflict, type EbdState, type Goal, type MapEvent } from "./state.js";
 
@@ -241,6 +238,17 @@ export function buildGuidance(state: EbdState): string {
     out.push("Apply each format or length requirement only to the deliverable it names. Follow the original request for the exact wording and scope.");
   }
 
+  // Requirements are instructions, never evidence. The writer still receives
+  // only original notes in material, including when a search came up short.
+  const required = (state.map?.events ?? []).filter((e) => {
+    const g = state.goals.find((goal) => goal.id === e.goalId);
+    return g?.need === "necessary" && g.status !== "moot" && !endedByFailures(g);
+  });
+  const requirements = required.flatMap((e) => e.requirement ? [`- ${plain(e.requirement)}`] : []);
+  if (requirements.length) out.push(`Answer requirements from the request. Address each using the cited material and respect the original scope. Distinguish evidence from inferences and assumptions.\n${requirements.join("\n")}`);
+  const gaps = required.flatMap((e) => missingEssentials(e).map((p) => `- ${plain(p.text)}`));
+  if (gaps.length) out.push(`Evidence may be incomplete for these points. Use any support in the notes, state material limits where relevant and avoid unsupported conclusions.\n${gaps.join("\n")}`);
+
   // Section 34: the reading of the question goes to the writer only when a term has several meanings.
   // Until 2026-11-20 it also went whenever a claim was not supported (section 20); in the final test
   // the restated question then framed the report, and the reports with the line came out shorter.
@@ -289,13 +297,11 @@ export function buildGuidance(state: EbdState): string {
   // Evidence status of necessary goals the research could not complete.
   // Lab 5 review, change 8: a goal ended only by researcher failures is a failure, not an absence of sources.
   const failed = state.goals.filter((g) => g.need === "necessary" && !g.settles && endedByFailures(g));
-  // A goal of the plan's map asked for parts the analyst assumed; a part nobody found is not something the client was promised.
+  // The map's essential gaps are listed above. Handle goals outside the map separately.
   const unfinished = state.goals.filter((g) => g.need === "necessary" && (g.status === "exhausted" || g.status === "disputed") && !g.settles && !failed.includes(g) && !eventOf(state, g));
   const none = unfinished.filter((g) => g.partsMet === 0);
   if (none.length) out.push(`No reliable source was found for these; say so where relevant instead of guessing:\n${none.map((g) => `- ${g.text}`).join("\n")}`);
-  // Section 20: a partly established goal gets no line. Its notes show what was found, the
-  // researchers' own gap lines show what was not, and the analyst's notes on what is missing are
-  // written for the next researcher (a source to look for, a conflict ID), not for the writer.
+  // For partial goals outside the map the researcher notes already describe the limits.
 
   if (failed.length) {
     out.push(`These questions could not be researched because of technical failures, not for lack of sources. Do not claim that no source exists; where relevant, say only that the report does not cover them:\n${failed.map((g) => `- ${plain(g.text)}`).join("\n")}`);

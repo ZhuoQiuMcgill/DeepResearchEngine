@@ -341,7 +341,7 @@ describe("the first round of the plan uses every researcher it has for a main pa
     // The first completing part is asked key question by key question, the second as one question with its key questions listed.
     expect(briefs[2]!.keyQuestions.filter((k) => k.startsWith("[Q5] "))).toHaveLength(4);
     expect(briefs[2]!.keyQuestions.filter((k) => k.startsWith("[Q6] "))).toEqual([`[Q6] ${PLAN4.parts[3]!.objective}`]);
-    expect(briefs[2]!.instructions).toContain(`For [Q6], the plan expects an answer to cover these questions: ${PLAN4.parts[3]!.questions.map((x) => x.text).join(" ")}`);
+    expect(briefs[2]!.instructions).toContain(`For [Q6], the plan expects an answer to cover these questions: ${PLAN4.parts[3]!.questions.map((x) => `(supporting) ${x.text}`).join(" ")}`);
     expect(state.step.events.join("\n")).toContain("first round of the plan: 3 researcher(s) for 4 main part(s); 1 brief(s) hold more than one part");
   });
 
@@ -388,8 +388,8 @@ describe("the first round of the plan uses every researcher it has for a main pa
     expect(state.problems).toEqual([]);
   });
 
-  it("after the first round still asks a main part of the plan that no researcher was asked about", async () => {
-    // One researcher a round: the two necessary parts and the check fill the first brief, so the completing part waits.
+  it("does not start another round solely for context that did not fit into the first brief", async () => {
+    // The two necessary parts and the check fill the first brief. Only context remains.
     const plan3: PlanReply = { ...PLAN4, parts: PLAN4.parts.slice(0, 3) };
     const decisions: DecisionRecord[] = [];
     const graph = buildResearchGraph({
@@ -406,10 +406,10 @@ describe("the first round of the plan uses every researcher it has for a main pa
     });
     const final = await graph.invoke(initialState(QUESTION), { recursionLimit: 100 });
     const state = final.strategyState as EbdState;
-    expect(decisions.map((d) => d.accepted.map((b) => b.tag))).toEqual([["Q1,Q3,Q4"], ["Q5"], []]);
-    expect(state.goals.find((g) => g.id === "Q5")).toMatchObject({ need: "completing", status: "answered", attempts: 1 });
+    expect(decisions.map((d) => d.accepted.map((b) => b.tag))).toEqual([["Q1,Q3,Q4"], []]);
+    expect(state.goals.find((g) => g.id === "Q5")).toMatchObject({ need: "completing", status: "open", attempts: 0 });
     expect(state.stop).toMatchObject({ kind: "complete" });
-    expect(state.results).toHaveLength(2);
+    expect(state.results).toHaveLength(1);
   });
 });
 
@@ -455,7 +455,7 @@ describe("EBD prompt fingerprints", () => {
       conflictChecker: mark(conflictSystem(true, true)),
       roundAnalyst: mark(analystSystem(true)),
       briefs: mark([PLAN_QUESTIONS_INSTRUCTION, VERIFY_INSTRUCTION, PLANNED_PARTS_INSTRUCTION, checkQuestion(["A."]), checkQuestion(["A.", "B."])].join("\n")),
-    }).toEqual({ planner: "7e255165048aec67", conflictChecker: "7ff976e186ccf89d", roundAnalyst: "101bd7ad1de0159c", briefs: "685b46f749cd9d47" });
+    }).toEqual({ planner: "67a9cb5fa2229cf9", conflictChecker: "7ff976e186ccf89d", roundAnalyst: "d7bb0aff052349b6", briefs: "685b46f749cd9d47" });
   });
 
   it("no longer sends the writer the lines that were taken out on 2026-11-20", () => {

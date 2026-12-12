@@ -167,17 +167,22 @@ export type FoundObject = {
 export const ENV_KINDS = ["natural", "built_physical", "built_digital", "economic", "social"] as const;
 export type EnvKind = (typeof ENV_KINDS)[number];
 
+export const PRIORITIES = ["essential", "supporting", "optional"] as const;
+export type QuestionPriority = (typeof PRIORITIES)[number];
+
 /**
  * One key question of a main part (design sections 19 and 28). "assumed" parts are the analyst's working
  * answer, made before any search; a finding confirms or refutes each, and a refuted part leaves the
- * plan. A part is "unfound" when its event was researched and the sources found did not report it:
- * it is not searched again. "found" parts are what the findings say instead of a refuted part.
+ * plan. Secondary questions still unanswered after judgment become "unfound".
+ * An essential gap stays "assumed" while open. A "found" part replaces a refuted one.
  */
 export type MapPart = {
   /** M1, M2, … across the whole map. */
   id: string;
   text: string;
   kind: EnvKind;
+  /** Older run records predate question priorities. */
+  priority?: QuestionPriority;
   origin: "assumed" | "found";
   status: "assumed" | "confirmed" | "refuted" | "unfound";
   /** The findings that confirmed or refuted it. */
@@ -195,6 +200,8 @@ export type MapEvent = {
   /** E1, E2, … */
   id: string;
   name: string;
+  /** A testable outcome for the reader, kept separate from the research objective. */
+  requirement?: string;
   /** The search goal that researches the event. */
   goalId: string;
   parts: MapPart[];
@@ -311,9 +318,4 @@ export function eventOf(state: Pick<EbdState, "map">, goal: Goal): MapEvent | nu
 /** The IDs of the claims of the question that are taken as given and not checked (section 27). */
 export function givenClaims(state: Pick<EbdState, "premises">): Set<string> {
   return new Set((state.premises?.given ?? []).map((g) => g.id));
-}
-
-/** A main part of the plan that no researcher has been asked about yet (section 30). */
-export function isUnaskedPart(state: Pick<EbdState, "map">, goal: Goal): boolean {
-  return eventOf(state, goal) !== null && goal.status === "open" && goal.attempts === 0;
 }

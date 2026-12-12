@@ -160,8 +160,8 @@ export type Ranked = { goal: Goal; reach: number; undefinedConstraints: number }
 
 /**
  * Section 6.3: level, then reach, undefined constraints, depth, attempts, age, table order.
- * With an environment map (section 19), first attempts come before second attempts within a
- * level: the plan is widened before it is deepened (Zeng 2020, section 4.2: width first).
+ * For a plan, break ties within a level and kind by serving planned goals
+ * before proposals and first attempts before retries within each group.
  */
 export function rankReady(state: EbdState, options: EbdOptions): Ranked[] {
   const byId = new Map(state.goals.map((g) => [g.id, g]));
@@ -173,6 +173,8 @@ export function rankReady(state: EbdState, options: EbdOptions): Ranked[] {
       (a, b) =>
         a.goal.level - b.goal.level ||
         KIND_ORDER[a.goal.kind] - KIND_ORDER[b.goal.kind] ||
+        // An unanswered requirement precedes a newly proposed detail at the same level.
+        (state.map ? Number(isPlanned(b.goal)) - Number(isPlanned(a.goal)) : 0) ||
         (state.map ? a.goal.attempts - b.goal.attempts : 0) ||
         b.reach - a.reach ||
         b.undefinedConstraints - a.undefinedConstraints ||
@@ -317,9 +319,10 @@ export function onNecessary(conflict: Conflict, goals: Goal[]): boolean {
   return goals.some((g) => g.need === "necessary" && (g.id === conflict.about || g.objectIds.includes(conflict.about)));
 }
 
-/** Section 11, "complete": every necessary goal settled, every assumption judged, no open conflict on a necessary goal. */
+/** Exhaustion and unresolved disputes end attempts but do not fulfil a requirement. */
 export function isComplete(state: EbdState): { complete: boolean; reason: string } {
   const open = state.goals.filter((g) => g.need === "necessary" && !isSettled(g));
+  const unresolved = state.goals.filter((g) => g.need === "necessary" && (g.status === "exhausted" || g.status === "disputed"));
   // An assumption still needs a verdict while a goal that verifies it is unsettled; one whose checks all became moot does not block.
   const verdicts = assumptionVerdicts(state);
   const unjudged = state.analysis.assumptions
@@ -330,10 +333,11 @@ export function isComplete(state: EbdState): { complete: boolean; reason: string
   const conflicts = state.conflicts.filter((c) => c.status === "open" && onNecessary(c, state.goals) && !(c.settleGoal && completingSettle.has(c.settleGoal)));
   const parts = [
     open.length ? `necessary goals open: ${open.map((g) => g.id).join(", ")}` : "",
+    unresolved.length ? `necessary goals unresolved: ${unresolved.map((g) => `${g.id} (${g.status})`).join(", ")}` : "",
     unjudged.length ? `assumptions without a verdict: ${unjudged.join(", ")}` : "",
     conflicts.length ? `open conflicts on necessary goals: ${conflicts.map((c) => c.id).join(", ")}` : "",
   ].filter(Boolean);
-  return { complete: parts.length === 0, reason: parts.length ? parts.join("; ") : "every necessary goal is settled, every assumption has a verdict and no conflict on a necessary goal is open" };
+  return { complete: parts.length === 0, reason: parts.length ? parts.join("; ") : "all applicable requirements are answered and no blocking checks or conflicts remain" };
 }
 
 /** Progress a round made on necessary goals: settled or with more parts met. */

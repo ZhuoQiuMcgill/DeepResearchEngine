@@ -7,11 +7,19 @@ main parts a full answer needs, sends one researcher to each part, checks the fi
 for disagreements and for false claims in the question, and researches again only what
 the answer still lacks. A writer then turns the findings into a cited report.
 
-**Status: final for the comparison with the baseline (2026-11-20).** The strategy is one
-approach, with no setting that switches to another planner or to other follow-up rules.
-It passes the platform's acceptance check on Claude Haiku 5.5 and on GPT-6 Luna. With the
-same number of researchers it is level with the baseline, not better; the results are
-summarised [below](#how-it-compares-with-the-baseline).
+**V1 and V2 are ready for evaluation.** Both are active under the existing `ebd`
+strategy name. Their effects on report quality and cost have yet to be measured.
+The [comparison below](#how-it-compares-with-the-baseline) describes the earlier version.
+
+- **V1** accepts researchable proposals, designs and hypothetical scenarios. A proposed
+  refusal gets a second look using the planner's existing retry. The writer receives the
+  scope of each format instruction. A request for a policy brief or a short summary
+  alongside a full report sets no general word limit.
+- **V2** works backwards from what the reader needs. Each main part has an answer
+  requirement and two to five research questions. An `essential` question concerns
+  evidence that can change an answer or leave a request unanswered. A `supporting`
+  question adds explanation or corroboration. An `optional` question adds context
+  if time permits. The researcher gets them in that order.
 
 ## Where things are
 
@@ -75,12 +83,12 @@ since 2026-11-19 was run that way.
 
 | Step | Who | What it does |
 |---|---|---|
-| Plan | Environment analyst (a model, one call) | Reads the question and analyses the environment of the answer. Writes the main parts a full answer needs, usually 3 or 4, each with 4 or 5 key questions; sorts the claims the question takes for granted into those to check (a date, a number, who did what, a particular event) and those taken as given because they only restate the question; notes what the answer depends on and the client did not state |
+| Plan | Environment analyst | Defines a requirement for each part of the answer, plans the evidence it needs and separates factual claims to verify from stipulated conditions and general premises. Every necessary part has at least one essential question. A part with an essential question is necessary even when several parts must share a researcher. |
 | First round | Code, then researchers (the platform) | Every researcher goes to a main part, the necessary parts first. With as many researchers as parts, each part has one to itself and its key questions are asked one by one. With fewer, parts share a researcher. The check of the question's claims is asked in the brief of a main part and takes no researcher of its own. Each researcher searches the web, reads pages and writes notes in which every finding carries its source |
 | Check | Conflict checker (a model) | Compares the new findings with one another, with the question's claims and with what the key questions take for granted. Marks each disagreement critical or not: critical means the answer changes with the side that is right |
 | Judge | Round analyst (a model) | For each main part, which key questions the findings answer; a verdict on each checked claim; and new goals: a main part of the answer that the findings leave out, or a detail |
-| Decide | Code | After the first round a researcher goes only to a main part of the answer or to a claim of the question: a part that is mostly unanswered, a part the analyst found missing (at most two a round), or a disagreement that decides a claim. A disagreement between sources that decides no claim is not researched again; when it is critical the writer is told. A detail gets no researcher. The run stops when nothing of that kind is left, or when no researcher is left |
-| Write | Writer (the platform) | Writes the report from the researchers' notes. EBD suggests the researched main parts as the outline and tells the writer only a few things: a claim of the question that the evidence contradicts (to be corrected in a sentence or two before the question is answered as asked), at most three critical disagreements, to say what the question's main terms mean, and to build first on the strongest sources |
+| Decide | Code | A cited answer or refutation resolves an essential question. Any unanswered essential question can trigger a focused follow-up within the remaining budget and attempt limit. Secondary questions alone never trigger a second search. The analyst may still identify missing main parts, claims to check or disagreements that decide a claim. |
+| Write | Writer (the platform) | EBD passes through researcher notes as evidence, and provides a suggested outline, answer requirements, remaining essential gaps, contradicted claims and critical disagreements as guidance. |
 
 The model makes narrow judgments (a plan, a list of disagreements, a verdict); code turns
 them into who is sent where and when the run stops. Every reply of a model is checked by
@@ -93,10 +101,10 @@ shown in the viewer.
 
 | Stop | Meaning |
 |---|---|
-| `complete` | Every necessary goal is settled (answered, given up on after its attempts, left as an unresolved disagreement, or dropped because a claim it relied on was false), every checked claim of the question has a verdict, and no disagreement on a necessary goal is open |
-| `saturated` | A round made no progress on any necessary goal and found nothing new, or nothing is left that a researcher may be sent to |
+| `complete` | The necessary goals are answered or no longer applicable. There are no outstanding checks or blocking disagreements. |
+| `saturated` | Necessary work remains unresolved after the attempt limit, a dispute could not be settled, or no productive search remains. A first round with no progress can still trigger a second attempt on essential evidence. |
 | `budget` | No researcher is left; the briefs EBD still wanted are recorded as unmet demand |
-| `out_of_scope` | Nothing could be researched, for example a request for a poem, or a question about an attached file that was not provided; the report says so in one paragraph |
+| `out_of_scope` | The planner confirms on review that research cannot contribute or that indispensable input is missing, and gives a reason. |
 | `researcher_failures` | Every necessary goal is settled, but some ended only because their researchers failed (timeouts, provider errors); the report says what could not be researched |
 
 ## Settings
@@ -155,7 +163,14 @@ IDs in the records: goals are `Q1`, `Q2`, …; the question's claims are `A1`, �
 questions of the plan are `M1`, …; disagreements are `C1`, …; a finding is `r2-b1-f3`
 (round 2, brief 1, finding 3) and a gap the researcher reported is `r2-b1-g1`.
 
-What changed in the records with the final version, for tools that read them: the state
+In V2, inspect `strategyState.map.events[].requirement` and each event's
+`parts[].priority` and `parts[].status` in `events.jsonl`. The status `unfound` records
+secondary questions with no evidence after a judgment. An essential question left
+open when research stops is still `assumed`. Check `strategyState.stop` for the reason
+and `synthesis.json` for the gaps reported to the writer. When comparing matched
+budgets, a follow-up is possible only if a researcher remains after round one.
+
+For tools that read older records, as of 2026-11-20 the state
 no longer has `map.replaced`, `map.questions` or `extraRoundServed`; the roles of the
 strategy's model calls are `environment_analyst`, `conflict_checker` and `round_analyst`;
 and `synthesis.json` now has an `outline` in most runs. Goals, disagreements, findings and
@@ -163,8 +178,8 @@ the question's claims are recorded as before.
 
 ## How it compares with the baseline
 
-The full record is in [evaluation/README.md](evaluation/README.md). In short, with the
-same number of researchers on both sides, on Claude Haiku 5.5:
+These results predate V1 and V2. The [November comparison](evaluation/README.md)
+used the same researcher count for both strategies on Claude Haiku 5.5.
 
 | Test | Result, EBD against the baseline |
 |---|---|
@@ -174,13 +189,12 @@ same number of researchers on both sides, on Claude Haiku 5.5:
 | Cost and time | 5% more on real queries and 15% less on the planted-problem questions; about half as long again a run |
 | On a weaker model (GPT-5 nano, a side run of six questions with a false fact) | The correction stated in 6 of 6 reports against 4 of 6 |
 
-EBD is level with the baseline on Haiku 5.5. Both sides get the same researchers, who
-find the same things whatever the plan says, and this model already does unasked what
-EBD's rules demand, such as correcting a well-known false fact. What EBD adds is on
-record: the claims of the question with a verdict, the disagreements between sources and
-the plan's parts, which the run viewer shows step by step.
+The November tests did not establish a quality advantage for either strategy.
+The EBD run viewer shows the claims, verdicts, disagreements and plan step by step.
 
 ## Known limits
+
+The measurements in this section refer to the November tests.
 
 - **Not shown to be better than the baseline.** Twelve questions with one run each and a
   model as the judge can only tell a large difference from chance. No fact and no citation

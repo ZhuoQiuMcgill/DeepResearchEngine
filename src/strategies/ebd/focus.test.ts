@@ -140,19 +140,17 @@ describe("critical conflicts (sections 20 and 29)", () => {
 });
 
 describe("what is searched again (section 20)", () => {
-  it("searches a partial goal again only when most of it is unanswered", () => {
-    for (const [met, unmet, status] of [[2, 1, "answered"], [1, 1, "answered"], [1, 2, "open"]] as const) {
+  it("keeps partial content goals open even when the majority of the requirements have evidence", () => {
+    for (const [met, unmet] of [[2, 1], [1, 1], [1, 2]] as const) {
       const { s } = withEvidence();
       const q3 = goalOf(s, "Q3");
       q3.attempts = 1;
       const log: string[] = [];
       const applied = applyJudgments(s, judgment("Q3", met, unmet), [q3], 1, options, (l) => log.push(l));
-      expect([met, unmet, q3.status]).toEqual([met, unmet, status]);
-      if (status === "answered") {
-        expect(applied.settled).toEqual(["Q3"]);
-        expect(log.at(-1)).toContain("answered in the main; not searched again: unmet part 1");
-        expect(q3.missing).toEqual(["unmet part 1"]);
-      }
+      expect(q3.status).toBe("open");
+      expect(applied.requeued).toEqual(["Q3"]);
+      expect(q3.missing).toHaveLength(unmet);
+      expect(log.at(-1)).toContain("partial");
     }
   });
 

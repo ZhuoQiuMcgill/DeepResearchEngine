@@ -29,12 +29,12 @@ import { briefFor, fitBrief, isClaimCheck, pack, partsFirst, questionCount, sele
 import { minimalAnalysis } from "./analysis.js";
 import { analysisFromPlan, applyPlan, runEnvironmentAnalysis } from "./environment.js";
 import { endedByFailures, gatesAnswer, goalsFromAnalysis, isComplete, isSaturated, mootDependents, rankReady, releaseWaiting, requeueOrExhaust, treeMetrics, type RoundProgress } from "./goals.js";
-import { mapSummary } from "./map.js";
+import { mapSummary, missingEssentials } from "./map.js";
 import { parseOptions, type EbdOptions } from "./options.js";
 import { acceptProposals, applyJudgments, runRoundAnalyst, servedGoals, verdictSummary } from "./rounds/analyst.js";
 import { applyConflicts, resolveClaimChecks, runConflictChecker, settlePriority } from "./rounds/conflicts.js";
 import { readResult } from "./rounds/evidence.js";
-import { eventOf, givenClaims, isPlanned, isSettled, isUnaskedPart, type EbdState, type EvidenceLine, type Goal, type StepLog } from "./state.js";
+import { eventOf, givenClaims, isPlanned, isSettled, type EbdState, type EvidenceLine, type Goal, type StepLog } from "./state.js";
 import { buildSynthesis } from "./synthesis.js";
 
 /** r1-b2 before r1-b10: round, then brief number. */
@@ -115,7 +115,7 @@ Out of scope: ${a.status_reason ?? ""}` } };
         : "Environment analysis gave no usable plan, so the request itself is the plan.",
       state.map ? mapSummary(state.map) : "",
       toVerify.length ? `Claims to check: ${toVerify.map((x) => `${x.id} ${x.claim}`).join(" ")}` : "No claim to check.",
-      taken.length ? `Taken as given, because they only restate what the question asks about: ${taken.map((x) => `${x.id} ${x.claim}`).join(" ")} The evidence can still overrule them.` : "",
+      taken.length ? `Taken as given in the request: ${taken.map((x) => `${x.id} ${x.claim}`).join(" ")}` : "",
       notStated.length ? `Not stated by the client: ${notStated.join(" ")}` : "",
     ].filter(Boolean);
     return this.plan(state, ctx, intro, null);
@@ -220,38 +220,32 @@ Out of scope: ${a.status_reason ?? ""}` } };
   /** Section 11 stop rules, then sections 6 and 7: rank the ready goals and pack them into briefs. */
   private plan(state: EbdState, ctx: StrategyContext, lines: string[], progress: RoundProgress | null): StrategyStep<EbdState> {
     const log = (line: string) => state.step.events.push(line);
-    // A necessary goal that ended only through researcher failures was never researched, so the run
-    // is not complete on EBD's own terms (live failure test, 2026-11-05).
-    const stopOf = (stopKind: "complete" | "saturated", stopReason: string): NonNullable<EbdState["stop"]> => {
+    const pending = state.goals.some((g) => g.need === "necessary" && !isSettled(g));
+    const done = (kind: "complete" | "saturated", reason: string): StrategyStep<EbdState> => {
+      // Exhausted attempts due solely to technical failures say nothing about the evidence.
       const failed = state.goals.filter((g) => g.need === "necessary" && endedByFailures(g)).map((g) => g.id);
-      if (stopKind !== "complete" || !failed.length) return { kind: stopKind, round: state.roundsObserved, reason: stopReason };
-      return { kind: "researcher_failures", round: state.roundsObserved, reason: `every necessary goal is settled, but ${failed.join(", ")} ended only because their researchers failed` };
-    };
-    const done = (stopKind: "complete" | "saturated", stopReason: string): StrategyStep<EbdState> => {
-      const next = stopOf(stopKind, stopReason);
-      const { kind, reason } = next;
-      state.stop = state.stop?.kind === kind ? state.stop : next;
-      log(`stop: ${kind} (${reason})`);
-      return { state, decision: { briefs: [], stop: true, rationale: [...lines, `Stop: ${kind}. ${reason}.`].join("\n") } };
+      state.stop = failed.length && !pending
+        ? { kind: "researcher_failures", round: state.roundsObserved, reason: `every necessary goal is settled, but ${failed.join(", ")} ended only because their researchers failed` }
+        : { kind, round: state.roundsObserved, reason };
+      log(`stop: ${state.stop.kind} (${state.stop.reason})`);
+      return { state, decision: { briefs: [], stop: true, rationale: [...lines, `Stop: ${state.stop.kind}. ${state.stop.reason}.`].join("\n") } };
     };
 
     let ranked = rankReady(state, this.options);
     if (progress) {
       const complete = isComplete(state);
-      if (complete.complete) {
-        // Section 29: a complete run stops; no round is spent on details.
-        // Section 30: a main part of the plan that no researcher has been asked about is not a detail.
-        const unasked = ranked.filter((r) => r.goal.need === "completing" && isUnaskedPart(state, r.goal));
-        if (unasked.length && ctx.budget.researchersRemaining > 0) {
-          state.stop = stopOf("complete", complete.reason);
-          log(`every necessary goal is settled; ${unasked.map((r) => r.goal.id).join(", ")} of the plan has not been asked yet and gets a researcher`);
-          ranked = unasked;
-          lines = [...lines, `Every necessary goal is settled. A main part of the plan that no researcher was asked about is served: ${unasked.map((r) => r.goal.id).join(", ")}.`];
-        } else {
-          return done("complete", complete.reason);
-        }
-      } else if (isSaturated(progress)) {
-        return done("saturated", "the round settled or advanced no necessary goal and produced no new conflict or necessary goal");
+      if (complete.complete) return done("complete", complete.reason);
+      if (!pending) return done("saturated", complete.reason);
+      if (isSaturated(progress)) {
+        // Even a first search with zero findings deserves a focused second
+        // attempt at an essential question. rankReady enforces maxAttempts.
+        const retry = ranked.filter(({ goal }) => {
+          const event = eventOf(state, goal);
+          return goal.attempts <= 1 && event && missingEssentials(event).length;
+        });
+        if (!retry.length) return done("saturated", `no progress this round. ${complete.reason}`);
+        ranked = retry;
+        log(`retry unanswered essential questions for ${retry.map((r) => r.goal.id).join(", ")} after no progress`);
       } else {
         log(`not complete: ${complete.reason}`);
       }
@@ -270,12 +264,9 @@ Out of scope: ${a.status_reason ?? ""}` } };
     // stays in the first pass. In the 12 runs on new questions of 2026-11-18, 9 of the 20 follow-up
     // researchers went to a settle goal, 6 of the 9 settled nothing, and parts of the answer stayed unserved.
     const settling = apart ? ranked.map((r) => r.goal).filter((g) => g.need === "necessary" && g.settles && !gatesAnswer(g, state, this.options)) : [];
-    // Section 29: after the first round a researcher goes only to a main part of the answer or to a
-    // claim of the question. A completing goal is never served in a follow-up round. In
-    // the live run of 2026-11-19 every planned part was answered in round 1, and the sixth researcher
-    // went to a completing goal raised from a gap (how the telephone changed news gathering).
-    // Section 30: a main part of the plan that no researcher has been asked about is not such a detail.
-    const first = apart ? ranked.filter((r) => (r.goal.need === "necessary" || isUnaskedPart(state, r.goal)) && !settling.includes(r.goal)) : ranked;
+    // The plan now marks every requested deliverable necessary. Context alone
+    // cannot justify another round, even if it did not fit in the first one.
+    const first = apart ? ranked.filter((r) => r.goal.need === "necessary" && !settling.includes(r.goal)) : ranked;
     if (apart && !first.length && !settling.length) {
       return done("saturated", "no main part of the answer and no claim of the question is left to research, and details are not researched after the first round");
     }

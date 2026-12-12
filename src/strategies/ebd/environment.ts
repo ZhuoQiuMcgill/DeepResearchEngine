@@ -24,13 +24,13 @@ import { BACK_REFERENCE, cutAt, type Analysis, type Issue } from "./analysis.js"
 import { newGoal, nextGoalId } from "./goals.js";
 import { structuredCall, zodIssues, type CallOutcome, type Checked } from "./llm.js";
 import { doneWhenOf, syncGoal } from "./map.js";
-import { ENV_KINDS, type EbdState, type EnvironmentMap, type Goal, type MapEvent } from "./state.js";
+import { ENV_KINDS, PRIORITIES, type EbdState, type EnvironmentMap, type Goal, type MapEvent } from "./state.js";
 
 export const PLAN_TOOL = "submit_plan";
 
 export const PLAN_LIMITS = {
   parts: 5,
-  necessary: 4,
+  requirement: 240,
   questions: 5,
   minQuestions: 2,
   name: 60,
@@ -67,13 +67,19 @@ export const PlanApiSchema = z.object({
     z.object({
       name: z.string(),
       need: z.enum(["necessary", "completing"]),
+      requirement: z.string().default("").describe("What a reader must be able to learn or do from this part"),
       objective: z.string(),
-      questions: z.array(z.object({ text: z.string(), kind: z.enum(ENV_KINDS) })),
+      questions: z.array(z.object({
+        text: z.string(),
+        kind: z.enum(ENV_KINDS),
+        priority: z.enum(PRIORITIES).default("supporting").describe("Importance to this answer requirement"),
+      })),
       source_hints: z.array(z.string()),
     }),
   ),
 });
-export type PlanReply = z.infer<typeof PlanApiSchema>;
+// Defaults let older tool replies and recorded plans pass through the same checks.
+export type PlanReply = z.input<typeof PlanApiSchema>;
 
 /**
  * Approved as a whole by the behaviour design lead on 2026-11-19 (design sections 28 and 29); the
@@ -109,7 +115,7 @@ Use what you know about the subject to aim the research. Name the specific thing
    - check: the claim states a specific fact that could simply be wrong: a particular event that is said to have happened, a date or a period, a number or an amount, who did, made, won, said or decided something, the reason or cause of a particular event, a place, or a particular property of a named thing or person. A question that asks why or how a particular thing happened, was done or was decided takes that thing for granted: check. So does a cause stated as fact that the question asks to explain.
    - given: a condition explicitly stipulated for a hypothetical or counterfactual scenario, even when the condition differs from reality. Check the real-world context separately. Also use given when the claim only restates, in general terms, what the question asks about: that its subject exists, matters, has effects, can help, can work or can be done. A question that asks whether, which, what or how much takes at most a possibility for granted: given. A question that asks how one thing affected, changed or contributed to another takes for granted only that it did so in some way: given. What the question's own words spell out, such as the long form of an abbreviation, is given too.
    A claim that joins a general part and a specific fact is check. When you cannot tell, choose check. A specific fact you are sure of is still check; a general restatement you doubt is still given. Give a reason of at most 15 words. A question that takes nothing for granted has no claims.
-4. The main parts of the answer. List the parts that together cover everything a full answer needs, so that the client does not have to ask again for a main point: usually 3 or 4, at most ${PLAN_LIMITS.parts}; a question with one short factual answer needs 1 or 2. The parts do not overlap. Look at the answer's environment from each side below:
+4. Start with what the client needs the finished answer to do. Identify each requested comparison, explanation, estimate, decision or other deliverable and preserve its scope, counts and audience. Work backwards from these requirements to the evidence each needs. Group related requirements into distinct parts (usually 3 or 4, at most ${PLAN_LIMITS.parts}). A focused question may need only 1 or 2. Check each explicit request has an owner. Use these views of the environment only where they help meet a requirement:
    - the question itself: the part that answers it most directly comes first;
    - the subject over time, where the answer depends on it: how the subject came about, what it consists of, how it is used or done, how it changed or ended, where it stands now and where it is heading, and what is being done about it;
    - what surrounds the subject: natural (the body, health, physical conditions, risks), built (products, equipment and infrastructure; documents, data, rules, laws and software), economic (costs, prices, time, availability) and social (the people and organisations involved, whom it affects or suits, what independent assessors and experienced users report);
@@ -117,15 +123,17 @@ Use what you know about the subject to aim the research. Name the specific thing
    - conflicts: where sources are known or likely to disagree on a point the answer depends on, one key question asks for each side and what it rests on, in the part the point belongs to.
    Do not make a part out of what a word means, or out of general background that the question does not ask for: a definition that the answer needs is one key question of the part that needs it. Leave out side topics, however much could be found about them.
    A claim marked check may prove false. The parts must serve the client either way: ask what actually happened or holds, and where the belief comes from. Never correct the question yourself, and never drop what it asks.
-   Mark a part "necessary" if the report cannot answer the client without it, and "completing" if the answer is better with it. At most ${PLAN_LIMITS.necessary} parts are necessary.
+   Mark every part needed to fulfil an explicit request or justify the main conclusion "necessary". Mark a part "completing" only for useful context the answer can stand without. Keep the final application or recommendation necessary when the client asks for it.
 5. For each part:
    - name: a short label.
-   - objective: one sentence that tells the researcher what to establish. It must work for someone who sees nothing else: the subject's full name, the time and the place, no pronouns, no reference to another part.
-   - questions: 4 or ${PLAN_LIMITS.questions} key questions that split the objective; 3 only for a narrow part. Each is self-contained in the same way and asks for one thing a researcher can find and cite. Where step 2 found something the client did not state, the questions cover the main cases and name them. Give each question the kind of environment it mostly concerns: natural, built_physical, built_digital, economic or social. The kinds are labels for the record: never write them in a question.
+   - requirement: one short, observable test of what the answer should deliver. Name the comparison, causal link, steps, calculation or decision the reader needs. Preserve requested thresholds. Do not add arbitrary targets or presume a conclusion.
+   - objective: a self-contained assignment to find the evidence needed for that requirement, including the subject, relevant time and place. For a derived result seek inputs, assumptions and a defensible method. For a comparison seek comparable observations for each side.
+   - questions: ${PLAN_LIMITS.minQuestions} to ${PLAN_LIMITS.questions} focused questions a researcher can answer with sources. Include the mechanism linking facts to a conclusion when an explanation is requested. Where the answer depends on an unstated condition, cover the relevant cases. Label each by kind of environment and by priority.
+   - priority: essential if missing the evidence could leave a client request unanswered or change a decision, supporting for corroboration or explanation, optional for useful detail if time permits. Each necessary part needs at least one essential question. Completing parts have none. Put essential questions first and keep them narrow. A particular example or preferred source is rarely essential.
    - source_hints: up to ${PLAN_LIMITS.hints} kinds of sources to prefer ("official statistics", "systematic reviews", "the organisation's own records").
 
 # Limits
-A name has at most ${PLAN_LIMITS.name} characters, an objective at most ${PLAN_LIMITS.objective}, a key question at most ${PLAN_LIMITS.question}, a claim at most ${PLAN_LIMITS.claim}.
+A name has at most ${PLAN_LIMITS.name} characters, a requirement at most ${PLAN_LIMITS.requirement}, an objective at most ${PLAN_LIMITS.objective}, a key question at most ${PLAN_LIMITS.question}, a claim at most ${PLAN_LIMITS.claim}.
 
 # Worked example
 <run_date>2026-10-01</run_date>
@@ -133,8 +141,8 @@ A name has at most ${PLAN_LIMITS.name} characters, an objective at most ${PLAN_L
 Why did Kodak go bankrupt in 2012 even though it invented the digital camera, and what should a small family business learn from it?
 </client_request>
 Plan:
-{"status":"ok","status_reason":null,"restated_request":"Explain why Kodak went bankrupt in 2012 although it is said to have invented the digital camera, and what a small family business can learn from that.","subject":"the bankruptcy of Kodak","purpose":{"value":"To apply the lessons of Kodak's bankruptcy to a small family business.","basis":"explicit"},"time_frame":{"value":"From the first digital camera to the latest available evidence as of 2026-10-01.","basis":"default"},"place":{"value":"No restriction.","basis":"default"},"directives":[],"not_stated":["The sector and size of the family business: cover the lessons that hold for small firms in general, and say where a lesson depends on the sector."],"terms":[],"claims":[{"claim":"Kodak went bankrupt in 2012.","verdict":"check","reason":"A particular event with a date."},{"claim":"Kodak invented the digital camera.","verdict":"check","reason":"Who invented what."},{"claim":"A small family business can learn from Kodak's bankruptcy.","verdict":"given","reason":"The possibility the question asks about."}],"parts":[{"name":"The bankruptcy of 2012","need":"necessary","objective":"Establish what happened to Eastman Kodak Company in and around 2012: whether it went bankrupt, under which procedure, when, and how the proceedings ended.","questions":[{"text":"Did Eastman Kodak Company file for bankruptcy protection in 2012, on what date and under which procedure (for example Chapter 11 in the United States)?","kind":"built_digital"},{"text":"What reasons did Eastman Kodak Company and the court filings give for the 2012 bankruptcy filing?","kind":"built_digital"},{"text":"What did Eastman Kodak Company sell or close during the bankruptcy proceedings (for example its patents, or its consumer film and camera businesses)?","kind":"economic"},{"text":"When and in what form did Eastman Kodak Company leave bankruptcy protection, and what business does it run as of 2026-10-01?","kind":"economic"}],"source_hints":["court and company filings","business press of record"]},{"name":"Causes of the decline","need":"necessary","objective":"Establish what caused the decline of Eastman Kodak Company's business up to 2012, according to business historians, former executives and financial records.","questions":[{"text":"How did Eastman Kodak Company's revenue and profit from photographic film change between about 1995 and 2012?","kind":"economic"},{"text":"Which management decisions about digital photography do business historians and former executives name as causes of Eastman Kodak Company's decline (for example holding back digital products to protect film margins)?","kind":"social"},{"text":"What part did competitors and new technology play in Eastman Kodak Company's decline (for example Japanese camera makers and camera phones)?","kind":"built_physical"},{"text":"Where do analysts disagree about whether Eastman Kodak Company's decline could have been avoided, and what does each side rest on?","kind":"social"}],"source_hints":["company annual reports","business school case studies","interviews with former executives"]},{"name":"Kodak and the digital camera","need":"necessary","objective":"Establish who invented the digital camera and what Eastman Kodak Company did with digital photography between that invention and 2012.","questions":[{"text":"Who built the first digital camera, when and at which company (for example the 1975 prototype attributed to an engineer at Eastman Kodak Company), and do sources dispute that credit?","kind":"built_physical"},{"text":"Which digital cameras and digital imaging patents did Eastman Kodak Company bring to market or license between 1975 and 2012?","kind":"built_physical"},{"text":"How much did Eastman Kodak Company earn from digital products and patent licences compared with film, by year where reported?","kind":"economic"},{"text":"When did sales of digital cameras overtake sales of film cameras, worldwide and for Eastman Kodak Company?","kind":"economic"}],"source_hints":["patent records","histories of photography","company annual reports"]},{"name":"Lessons for a small family business","need":"completing","objective":"Establish which lessons management researchers draw from the decline of Eastman Kodak Company and how far they apply to small family businesses in any sector.","questions":[{"text":"Which lessons do management researchers and business schools draw from Eastman Kodak Company's decline (for example about protecting an existing product against a new technology)?","kind":"social"},{"text":"Which of the lessons drawn from Eastman Kodak Company's decline do researchers of small and family firms consider applicable to small family businesses, and which apply only to large companies?","kind":"social"},{"text":"What do studies of small family businesses report about how such firms responded successfully to a technology change in their market?","kind":"economic"},{"text":"Which warning signs of a technology change do advisers tell small family businesses to watch for, and what do they recommend doing first?","kind":"social"}],"source_hints":["management research journals","small-business advisory bodies"]}]}
-The two specific facts of the question are checked, and each has a part that asks what actually happened, so the plan serves the client also if one of them proves false. The year 2012 belongs to a claim, so it is not the time frame. No part explains what bankruptcy or a digital camera is.
+{"status":"ok","status_reason":null,"restated_request":"Explain why Kodak went bankrupt in 2012 although it is said to have invented the digital camera, and what a small family business can learn from that.","subject":"the bankruptcy of Kodak","purpose":{"value":"To apply the lessons of Kodak's bankruptcy to a small family business.","basis":"explicit"},"time_frame":{"value":"From the first digital camera to the latest available evidence as of 2026-10-01.","basis":"default"},"place":{"value":"No restriction.","basis":"default"},"directives":[],"not_stated":["The sector and size of the family business: cover the lessons that hold for small firms in general, and say where a lesson depends on the sector."],"terms":[],"claims":[{"claim":"Kodak went bankrupt in 2012.","verdict":"check","reason":"A particular event with a date."},{"claim":"Kodak invented the digital camera.","verdict":"check","reason":"Who invented what."},{"claim":"A small family business can learn from Kodak's bankruptcy.","verdict":"given","reason":"The possibility the question asks about."}],"parts":[{"name":"The bankruptcy of 2012","need":"necessary","objective":"Establish what happened to Eastman Kodak Company in and around 2012: whether it went bankrupt, under which procedure, when, and how the proceedings ended.","questions":[{"text":"Did Eastman Kodak Company file for bankruptcy protection in 2012, on what date and under which procedure (for example Chapter 11 in the United States)?","kind":"built_digital","priority":"essential"},{"text":"What reasons did Eastman Kodak Company and the court filings give for the 2012 bankruptcy filing?","kind":"built_digital","priority":"essential"},{"text":"What did Eastman Kodak Company sell or close during the bankruptcy proceedings (for example its patents, or its consumer film and camera businesses)?","kind":"economic","priority":"optional"},{"text":"When and in what form did Eastman Kodak Company leave bankruptcy protection, and what business does it run as of 2026-10-01?","kind":"economic","priority":"supporting"}],"source_hints":["court and company filings","business press of record"],"requirement":"Explain what the 2012 bankruptcy legally meant and how the company emerged."},{"name":"Causes of the decline","need":"necessary","objective":"Establish what caused the decline of Eastman Kodak Company's business up to 2012, according to business historians, former executives and financial records.","questions":[{"text":"How did Eastman Kodak Company's revenue and profit from photographic film change between about 1995 and 2012?","kind":"economic","priority":"supporting"},{"text":"Which management decisions about digital photography do business historians and former executives name as causes of Eastman Kodak Company's decline (for example holding back digital products to protect film margins)?","kind":"social","priority":"essential"},{"text":"What part did competitors and new technology play in Eastman Kodak Company's decline (for example Japanese camera makers and camera phones)?","kind":"built_physical","priority":"essential"},{"text":"Where do analysts disagree about whether Eastman Kodak Company's decline could have been avoided, and what does each side rest on?","kind":"social","priority":"supporting"}],"source_hints":["company annual reports","business school case studies","interviews with former executives"],"requirement":"Connect the causes of decline to the timing of the filing and weigh competing explanations."},{"name":"Kodak and the digital camera","need":"necessary","objective":"Establish who invented the digital camera and what Eastman Kodak Company did with digital photography between that invention and 2012.","questions":[{"text":"Who built the first digital camera, when and at which company (for example the 1975 prototype attributed to an engineer at Eastman Kodak Company), and do sources dispute that credit?","kind":"built_physical","priority":"essential"},{"text":"Which digital cameras and digital imaging patents did Eastman Kodak Company bring to market or license between 1975 and 2012?","kind":"built_physical","priority":"essential"},{"text":"How much did Eastman Kodak Company earn from digital products and patent licences compared with film, by year where reported?","kind":"economic","priority":"supporting"},{"text":"When did sales of digital cameras overtake sales of film cameras, worldwide and for Eastman Kodak Company?","kind":"economic","priority":"optional"}],"source_hints":["patent records","histories of photography","company annual reports"],"requirement":"Evaluate the invention claim and relate Kodak's response to the shift in demand."},{"name":"Lessons for a small family business","need":"necessary","objective":"Establish which lessons management researchers draw from the decline of Eastman Kodak Company and how far they apply to small family businesses in any sector.","questions":[{"text":"Which lessons do management researchers and business schools draw from Eastman Kodak Company's decline (for example about protecting an existing product against a new technology)?","kind":"social","priority":"essential"},{"text":"Which of the lessons drawn from Eastman Kodak Company's decline do researchers of small and family firms consider applicable to small family businesses, and which apply only to large companies?","kind":"social","priority":"essential"},{"text":"What do studies of small family businesses report about how such firms responded successfully to a technology change in their market?","kind":"economic","priority":"supporting"},{"text":"Which warning signs of a technology change do advisers tell small family businesses to watch for, and what do they recommend doing first?","kind":"social","priority":"supporting"}],"source_hints":["management research journals","small-business advisory bodies"],"requirement":"Turn the evidence into practical lessons for a small family firm and explain the limits of the analogy."}]}
+The two specific facts are checked. Each has a part that asks what actually happened, so the plan serves the client even if one proves false. The application to a small family business is necessary because the client explicitly requested it.
 
 Reply by calling ${PLAN_TOOL} once.`;
 
@@ -190,8 +198,13 @@ export function checkPlan(args: unknown): Checked<PlanReply> {
     parts: cut(d.parts, L.parts, "parts", "parts").map((p, i) => ({
       ...p,
       name: p.name.trim(),
+      requirement: short(p.requirement, L.requirement, `parts[${i}].requirement`),
       objective: p.objective.trim(),
-      questions: cut(p.questions.map((q) => ({ text: q.text.trim(), kind: q.kind })).filter((q) => q.text), L.questions, `parts[${i}]`, "key questions"),
+      questions: cut(
+        p.questions.map((q) => ({ ...q, text: q.text.trim() })).filter((q) => q.text)
+          .sort((x, y) => PRIORITIES.indexOf(x.priority) - PRIORITIES.indexOf(y.priority)),
+        L.questions, `parts[${i}]`, "key questions",
+      ),
       source_hints: cut(p.source_hints.map((h) => h.trim()).filter(Boolean), L.hints, `parts[${i}]`, "source hints").map((h, k) => short(h, L.hint, `parts[${i}].source_hints[${k}]`)),
     })),
   };
@@ -215,7 +228,7 @@ export function checkPlan(args: unknown): Checked<PlanReply> {
       const back = BACK_REFERENCE.exec(q.text);
       if (back) err(`the key question refers to another question (${JSON.stringify(back[0])}); restate the subject in full`, at);
     });
-    if (p.questions.length < L.minQuestions) err(`give 3 to ${L.questions} key questions (found ${p.questions.length})`);
+    if (p.questions.length < L.minQuestions) err(`give ${L.minQuestions} to ${L.questions} key questions (found ${p.questions.length})`);
   });
   return { value: reply, errors, warnings };
 }
@@ -234,7 +247,7 @@ export function validParts(reply: PlanReply, errors: Issue[]): PlanReply | null 
     if (!m) continue;
     if (m[2] === undefined) {
       // Too few key questions is judged again below, after the faulty ones are gone.
-      if (!/^give 3 to/.test(e.message)) badParts.add(Number(m[1]));
+      if (!/^give \d+ to/.test(e.message)) badParts.add(Number(m[1]));
     } else if (!/at most \d+ characters$/.test(e.message)) badQuestions.add(`${m[1]}.${m[2]}`);
   }
   const parts = reply.parts
@@ -327,8 +340,7 @@ export function analysisFromPlan(plan: PlanReply, question: string): Analysis {
 /**
  * Build the state of a run from an accepted plan (status ok). Mutates the state, whose analysis must
  * be `analysisFromPlan(plan)`: one goal per main part, the key questions as the parts of its map
- * event, and the claims taken as given. At most PLAN_LIMITS.necessary parts are necessary, and at
- * least one is.
+ * event, and the claims taken as given. A per-round researcher limit never downgrades a requirement.
  */
 export function applyPlan(state: EbdState, plan: PlanReply, log: (line: string) => void): Goal[] {
   const a = state.analysis;
@@ -336,19 +348,26 @@ export function applyPlan(state: EbdState, plan: PlanReply, log: (line: string) 
   const objectIds = a.rom.objects.map((o) => o.id);
   const map: EnvironmentMap = { subject: plan.subject, objectIds: ["O1"], events: [] };
   const added: Goal[] = [];
-  let necessary = 0;
   let part = 0;
-  const anyNecessary = plan.parts.some((p) => p.need === "necessary");
+  const required = (p: PlanReply["parts"][number]) => p.need === "necessary" || p.questions.some((q) => q.priority === "essential");
+  const anyNecessary = plan.parts.some(required);
   plan.parts.slice(0, PLAN_LIMITS.parts).forEach((p, i) => {
-    const wanted = p.need === "necessary" || (!anyNecessary && i === 0);
-    const need = wanted && necessary < PLAN_LIMITS.necessary ? "necessary" : "completing";
-    if (need === "necessary") necessary += 1;
+    const need = required(p) || (!anyNecessary && i === 0) ? "necessary" : "completing";
     const event: MapEvent = {
       id: `E${i + 1}`,
       name: p.name,
+      ...(p.requirement ? { requirement: p.requirement } : {}),
       goalId: nextGoalId(state),
-      parts: p.questions.slice(0, PLAN_LIMITS.questions).map((q) => ({ id: `M${++part}`, text: q.text, kind: q.kind, origin: "assumed", status: "assumed", evidence: [], correction: null, replaces: null, by: null, round: null })),
+      parts: p.questions.slice(0, PLAN_LIMITS.questions).map((q) => ({
+        id: `M${++part}`, text: q.text, kind: q.kind, priority: q.priority ?? "supporting",
+        origin: "assumed", status: "assumed", evidence: [], correction: null, replaces: null, by: null, round: null,
+      })),
     };
+    if (need === "necessary" && !event.parts.some((q) => q.priority === "essential")) {
+      // Missing labels, or the only essential question was invalid and dropped during repair.
+      event.parts[0]!.priority = "essential";
+      log(`${event.goalId}: no essential question remained, promoted ${event.parts[0]!.id}`);
+    }
     const goal = newGoal({
       id: event.goalId,
       text: p.objective,

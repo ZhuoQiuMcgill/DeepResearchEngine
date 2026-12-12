@@ -15,7 +15,7 @@ import { GUIDELINES, TEMPLATES, type Issue } from "../analysis.js";
 import { assumptionVerdicts, newGoal, nextGoalId, requeueOrExhaust, settle, synthesisQuestions } from "../goals.js";
 import { structuredCall, zodIssues, type CallOutcome, type Checked } from "../llm.js";
 import type { EbdOptions } from "../options.js";
-import { EVENT_COVERED, closeEvent, isCovered, liveParts, overwritePart, syncGoal } from "../map.js";
+import { closeExtras, isCovered, liveParts, overwritePart, syncGoal } from "../map.js";
 import { eventOf, isCritical, isSettled, type EbdState, type EvidenceLine, type Goal, type MapEvent, type MapPart } from "../state.js";
 import { independentHosts } from "./evidence.js";
 
@@ -104,7 +104,7 @@ Some goals list "Key questions" (M1, M2, …) instead of done_when. The analyst 
 - refuted is true when a cited finding states that what the key question takes for granted did not happen, does not exist or does not apply to this subject, so that it cannot be answered as asked (for example, it asks what reasons a court gave for a ruling, and the sources state that no such ruling was made). List the finding IDs in evidence, set met to false, and write what the findings say instead in correction, in a few words, or leave it empty. Silence never refutes: a key question that the sources do not answer is neither met nor refuted, and a gap line never refutes. A finding that only one item of a key question does not apply, or that it does not apply to one of several things the subject covers, is information for the answer: the key question is met, not refuted.
 - otherwise met and refuted are both false.
 For such a goal the outcome is answered when every key question judged is met or refuted, partial when some are and not_found when none is; missing lists the key questions that are neither met nor refuted, in a few words each. Do not give such a goal the outcome conflicting: a disagreement between sources about one fact is recorded under <conflicts> and does not change what the part of the answer needs. For every other goal, leave refuted false and correction empty.
-A key question that stays unanswered is searched again only when most key questions of its goal are unanswered. When the report needs it, propose a goal for it as above: write the question with what the findings now show (the actual options, places or organisations they name) and cite the gap or finding that prompts it. A main part of the answer that the findings treat and no goal covers is also a reason for a proposal.`;
+Judge each essential question against the stated answer requirement. A related fact, a mention of the topic or evidence for just one side of a requested comparison is insufficient. A well-supported negative answer counts. For a derived result, check the inputs needed to work it out. The writer draws conclusions. Code retries missing essential questions within the remaining budget. Propose a new goal only for a genuinely different missing requirement.`;
 
 /** The new goals of one round that may be necessary (section 20); settle goals are counted apart. */
 export const FOCUS_NECESSARY = 2;
@@ -124,7 +124,7 @@ export const ANALYST_FOCUS_SECTION = `## Follow-up: what deserves another resear
 What is searched after a round must be what the client's answer depends on. Code decides from your judgments what is searched again, so judge the content, not the sources:
 - A part asks for content. A wish about the source is not a part, and it is not missing: a primary or official source in place of a secondary one, a full text read directly, the date of a page or a publication, a second confirmation. When a cited finding states what a part asks for, the part is met.
 - The verdict on a claim is yours to give from the findings. No finding has to state it, and a verdict is never a part or missing. A claim that a name or an abbreviation stands for something is supported when sources use it that way, also when the name has other meanings.
-- missing lists only content that the findings do not give. A goal is searched again only when most of its parts are unmet or a claim to verify is still unsettled.
+- missing lists only content the findings do not give. For new necessary goals, limit done_when to indispensable evidence that further research can realistically supply. Avoid a new search for optional detail or for synthesis the writer can perform.
 - Conflicts are handled by code, not by proposals. Under <conflicts>, each conflict is marked critical or not critical: code gives a goal of its own only to a conflict that decides a claim of the question; any other disagreement between sources is reported to the client as it stands and is not researched again. Never propose a goal to settle a conflict, to check it again or to find the exact value. Do not give a goal the outcome conflicting because of a conflict that decides none of its claims: judge its parts.
 - need of a proposal. necessary: a main part of the client's question that the findings cover only in passing or not at all, so that a reader would call the report incomplete without it. completing: anything that sharpens an answer the findings already give, such as a more exact value, date or name, the figures of one study, one more market, region, case or group of users, a better source for something already found, or a price or a place of sale that the client did not ask about.
 - Main parts come before details. After judging, compare the findings with what a full answer to the client's question needs: the main parts a reader would expect it to cover. ${MAIN_PARTS_UNCITED} Mark at most ${FOCUS_NECESSARY} proposals necessary, those a full answer needs most, and list them first.`;
@@ -156,8 +156,9 @@ export function analystMessage(state: EbdState, round: number, served: Goal[], o
       return [
         `### ${g.id} (kind ${g.kind}, ${g.need}, attempt ${g.attempts})`,
         `Question: ${g.text}`,
+        ...(event.requirement ? [`Answer requirement: ${event.requirement}`] : []),
         `Key questions of the main part "${event.name}":`,
-        ...event.parts.map((p) => `- ${p.id}${mark(p)} ${p.text}`),
+        ...event.parts.map((p) => `- ${p.id}${mark(p)} ${p.priority ? `(${p.priority}) ` : ""}${p.text}`),
         `Judge only: ${judge.join(", ") || "(none left)"}`,
         ...(g.settles ? [`Settles conflict ${g.settles}`] : []),
         "Evidence:",
@@ -356,10 +357,7 @@ export function needsFloor(goal: Goal): boolean {
 
 export type Applied = { settled: string[]; advanced: string[]; requeued: string[]; exhausted: string[] };
 
-/** The share of its parts from which a goal counts as answered in the main (section 20); the same share closes an event of the map. */
-const MOSTLY_ANSWERED = EVENT_COVERED;
-
-/** Has every client claim the goal checks a verdict of supported or contradicted? True for a goal without claims. */
+/** Are all the checked claims decided? */
 function claimsDecided(goal: Goal): boolean {
   return goal.verifies.every((c) => goal.verdicts[c] === "supported" || goal.verdicts[c] === "contradicted");
 }
@@ -415,6 +413,8 @@ export function applyJudgments(state: EbdState, reply: RoundReply | null, served
           changed += 1;
         }
       }
+      const extras = closeExtras(event, round);
+      if (extras.length) log(`${goal.id}: secondary questions left unfound: ${extras.map((p) => p.id).join(", ")}`);
       syncGoal(goal, event);
       if (!liveParts(event).length) {
         settle(goal, "moot", round);
@@ -423,13 +423,7 @@ export function applyJudgments(state: EbdState, reply: RoundReply | null, served
         log(`${goal.id}: the evidence refuted every planned part of "${event.name}" → moot`);
         continue;
       }
-      // The goal asks what the step involves, so a disagreement about one fact does not hold it open:
-      // the conflict keeps its own record and settle goal. Once enough parts are confirmed the event is
-      // researched, and the parts no source reported are not searched again.
       if (isCovered(event)) {
-        const unfound = closeEvent(event, round);
-        syncGoal(goal, event);
-        if (unfound.length) log(`${goal.id}: ${goal.partsMet} of ${goal.partsTotal} planned parts confirmed; not reported by the sources found, and not searched again: ${unfound.map((p) => `${p.id} "${p.text}"`).join("; ")}`);
         outcome = "answered";
       } else {
         outcome = changed || goal.partsMet ? "partial" : "not_found";
@@ -509,26 +503,15 @@ export function applyJudgments(state: EbdState, reply: RoundReply | null, served
       resolveSettle(state, goal, "answered", round, log);
       continue;
     }
-    // Section 20: a goal is searched again only when most of it is unanswered, or when a client claim
-    // it checks is still undecided. Over the 90 recorded runs before this rule, 63 planned goals with
-    // at least half their parts met were searched again; 11 ended answered, gaining 0.4 parts on average.
-    // A goal that checks client claims is there for its verdicts: once each claim is supported or
-    // contradicted on enough independent sources, it is done, whatever its other parts say. In the
-    // replays of 2026-11-11 such a goal was sent out again for "an explicit verdict" and for source
-    // dates, with its claim already judged supported, and the goal that waited for it was never served.
-    if (outcome === "partial" && !event && !goal.settles && claimsDecided(goal)) {
-      const checks = goal.verifies.length > 0;
-      const hosts = checks ? independentHosts(goal.evidence.map((id) => byId.get(id)).filter((e): e is EvidenceLine => Boolean(e))) : 0;
-      const mostly = goal.partsTotal > 0 && goal.partsMet / goal.partsTotal >= MOSTLY_ANSWERED;
-      if (checks ? hosts >= options.evidenceFloor : mostly) {
+    // A verified claim needs a verdict and independent sources. For content
+    // goals a partial result never substitutes for the remaining requirement.
+    if (outcome === "partial" && !event && !goal.settles && goal.verifies.length && claimsDecided(goal)) {
+      const hosts = independentHosts(goal.evidence.map((id) => byId.get(id)).filter((e): e is EvidenceLine => Boolean(e)));
+      if (hosts >= options.evidenceFloor) {
         settle(goal, "answered", round);
         goal.retryNote = null;
         out.settled.push(goal.id);
-        log(
-          checks
-            ? `${goal.id}: ${claimText(goal).slice(2)} on ${hosts} independent sources → answered (${goal.partsMet}/${goal.partsTotal} parts); not searched again: ${goal.missing.join("; ") || "(nothing named)"}`
-            : `${goal.id}: ${goal.partsMet} of ${goal.partsTotal} parts met → answered in the main; not searched again: ${goal.missing.join("; ") || "(nothing named)"}`,
-        );
+        log(`${goal.id}: ${claimText(goal).slice(2)} on ${hosts} independent sources → answered (${goal.partsMet}/${goal.partsTotal} parts); not searched again: ${goal.missing.join("; ") || "(nothing named)"}`);
         continue;
       }
     }
