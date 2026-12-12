@@ -1,64 +1,73 @@
 # INSE 691 Project
 
-Independent frontend for authoring and observing research workflows.
+Live research workflow interface for the INSE 691 project.
 
-Run `npm ci`, then `npm run dev`. Open http://127.0.0.1:5178.
-The port is fixed in `vite.config.ts`; do not append a port argument. If the port is already occupied, Vite reports an error instead of switching addresses.
+For a packaged release follow [RUN.md](../RUN.md). For development run `npm ci`, `npm --prefix ui ci` and `npm run defense:ui` from the **repository root**. Open http://127.0.0.1:5178. The development port is fixed in `vite.config.ts`.
 
-`npm run build` creates the production build; `npm test` checks workflow integrity.
-
-The app runs public web searches and sends model requests to the selected local or API model. Integration and usage: [docs/guide.md](docs/guide.md).
+The following npm scripts are run from **ui/** unless a different directory is specified. `npm run build` creates the production build and `npm test` checks the interface and local server. See the [workflow guide](docs/guide.md).
 
 ### Pick a model
 
-Use **Model** beside **Run workflow** to select **Local Qwen** or **API model**. The selection applies to **Plan with AI** and every node in the next run. The selector marks profiles without server settings as unavailable.
+Open **Model** in the bottom composer. Local services, saved API accounts and available native LangGraph profiles are selected here; runs share the central workflow and report views.
 
-- To use **Local Qwen**, connect a running local endpoint with `PLANNER_BASE_URL` and `PLANNER_MODEL` and run `npm run dev:ui`. Use `npm run dev` if you want the launcher to start a configured NInfer or llama.cpp installation.
-- To use an **API model**, add `PLANNER_REMOTE_BASE_URL` (the base URL ending in `/v1`), `PLANNER_REMOTE_MODEL`, and, if required, `PLANNER_REMOTE_API_KEY` to the ignored `.env.local` file. Use `npm run dev:ui` to start the UI and its model adapter without starting a local model. Restart the server after changing settings.
-- To use **both**, configure the API profile and run `npm run dev`. Switch in the **Model** menu without restarting. API keys belong in `.env.local` and must never have a `VITE_` prefix.
+- **Local models** shows a service selector, a model selector and public or API web search choices. Run the server first and click **Refresh** to read its catalog. To configure the project endpoint, set `PLANNER_BASE_URL` and `PLANNER_MODEL` in the ignored UI `.env.local`. Run `npm run dev:ui` for an existing service. Use `npm run dev` to start a configured NInfer or llama.cpp installation.
+- **Anthropic**, **OpenAI** and **DeepSeek** group saved API accounts. Use **Add account** for a name, model ID and key. Choose among saved accounts with the dropdown. Keys persist in plaintext on the local server in the ignored `local/canvas-api-accounts.json` file. Environment credentials can appear as account choices.
+- For local generation, **Web search** defaults to public search. Choosing a saved account for web search sends the question and search task instructions to that API provider and may incur charges. Selecting the provider for generation also routes planning and task outputs through its API.
+- To connect an OpenAI-compatible endpoint outside these provider presets, set `PLANNER_REMOTE_BASE_URL`, `PLANNER_REMOTE_MODEL` and, if needed, `PLANNER_REMOTE_API_KEY` in the ignored UI `.env.local`. Never give a key a `VITE_` prefix.
 
 If you previously put an API endpoint in `PLANNER_BASE_URL`, move its URL, model, and key to the three `PLANNER_REMOTE_*` fields before starting the local model. The local launcher writes `PLANNER_BASE_URL` and `PLANNER_MODEL` for Qwen. Clear `PLANNER_API_KEY` if it held the remote key.
 
-The API provider receives the question and the inputs needed for each model call, which can include search snippets and output from earlier tasks. The local profile sends its inference requests to your local model service. Search tasks still send their queries to DuckDuckGo in both profiles.
+The API provider receives the question and the inputs needed for each model call, which can include output from earlier tasks. Local and custom OpenAI-compatible profiles use DuckDuckGo by default.
 
-### AI request to nodes
-Enter the research request and choose **Plan with AI**. The app sends the exact request to a configured OpenAI-compatible model through its local server. The model chooses task labels, instructions, roles and dependencies. The canvas changes only after a usable plan arrives; errors or cancellation preserve it. Explicit numeric requests such as `use 7 subagent for search` require exactly seven Searcher nodes. The UI no longer uses the fixed template as a fallback.
+### Live research workflow
 
-Use the provider's actual model ID. `npm run preview` also serves the adapter. An offline HTML preview can inspect and review run records. Live planning and execution require the server. Plans are limited to 64 tasks and 6,000 request characters, with a ten-minute request timeout. AI planning creates tasks. **Run workflow** executes them in dependency order.
+Use **New session** in the left sidebar to begin, or reopen **Recent runs**. [Search, pin or delete a saved run](docs/guide.md#find-a-saved-run) in the same browser. Enter the question in the bottom composer, choose a model, select **EBD** or **Baseline**, set the allowance and press the **Start research** arrow. Planning is automatic and the workflow appears during execution.
 
-### Timeline and appearance
-Use the header Dark/Light button to save an appearance preference on this device. Run timeline shows one row per node with elapsed-time bars, status and log count. Click a row to expand its timestamped activity, output, input snapshot, instructions, model identifier and upstream node IDs. Replay limits the timeline to the selected event. Events export and recent run history retain these log snapshots; older runs still show their original messages. Times are wall-clock durations and include pauses. New runs contain actual model outputs. Older saved runs retain their original simulation labels.
+For Studio Local and API models, **Agent budget** accepts 1–64 and includes the planner, all coverage reviews, follow-ups and final writing. One agent combines research and writing; two agents split those jobs. Studio **EBD** plans around the environment, constraints and conflicts, binds claims to notes and preserves explicit uncertainty while revisiting gaps within the remaining budget. Studio **Baseline** directly decomposes the request, permits at most one optional gap-search round and synthesizes the available findings. Both preserve explicit searcher and Reader counts and the same request guardrails. **Add search**, when available, uses remaining Studio capacity. Pause takes effect between groups of active tasks. Stop cancels all in-flight Studio requests.
 
-### Resize the workspace
-Drag the dividers beside the node library and inspector, above the timeline, or beside the research question to resize those panels. Double-click a divider to restore its default size. Focused dividers also support arrow keys and Home. Panel sizes are saved on this device and constrained to the available window size. Select a canvas node to reveal corner and edge resize handles; drag its body to move it. Node dimensions survive save, import and export. Node editing is disabled during a run.
+Native **LangGraph** profiles such as **haiku** and **luna** appear separately in the model menu when configured. They run the full project's selected EBD or Baseline strategy, with a researcher allowance of 1–12. These official graphs and the Studio variants have different orchestration. Compare strategies using the same execution path, exact question, model and allowance. Full run records are stored under `local/ui-runs/`.
 
-Drag any node type from the left library onto the canvas to place a new node at the drop position, including after panning or zooming. The new node opens in the inspector. Clicking a library item still adds a node; adding nodes is disabled during a run.
-
+The central horizontal **Workflow** supports pan and zoom. The board hides a direct line when the same steps already connect through an intermediate path. Select the destination to see the input records and control steps. Drag the vertical dividers to resize both panels. Double-click to restore the default, or focus a divider and use the arrow keys or Enter. The browser remembers panel widths. Clicking a node opens **Attributes** in the right panel, with instructions, inputs, outputs and available metrics. **Timeline** uses a shared time scale. Each bar shows when an agent started and how long it ran, including any pauses. Expand a row to see its events and recorded sources, then choose **View attributes** for details. On smaller screens, one side panel opens at a time. On phones, it sits below the workspace. The central **Final report** tab displays the Markdown output and **Report checks**, which compare cited URLs with recorded sources. See the [software and report acceptance guide](../docs/testing-acceptance.md).
 
 ### Live model performance
-Select a node and open **Performance**, between Configuration and Output in the inspector. The app polls telemetry every 750 ms and shows provider-reported generation/prefill rates, input/output token counts, first-content latency, elapsed time, active context size and request configuration. Planning requests now consume provider SSE streams; final plan handling is unchanged. Missing provider fields remain blank. Token counts are never inferred from chunk or character counts. During input processing the provider may not send progress. Session usage is in memory and resets when the app server restarts; it covers planning and node requests from this app, not other clients. Current context comes from the running service metadata.
 
-The NInfer preset uses a 262144-token context and one concurrent generation. llama.cpp Q4 is a selectable backup. Set `PLANNER_CUDA_VISIBLE_DEVICES` in `.env.local` to select a GPU for NInfer.
+The **64K** control beside the agent budget sets the output limit for each Studio or LangGraph model call. Choose a preset or enter 1,024–64,000 tokens. The browser remembers the setting for future runs. A larger limit can increase latency and cost, especially across parallel API calls. Providers can reject values above their model limits. Use a smaller preset in that case. The CLI retains its profile defaults.
+
+Click a workflow node and open **Attributes** to see its performance data. The app polls telemetry every 750 ms and displays provider-reported token counts, timings, context size, and request settings where the provider supplies them. The timeline displays elapsed wall time, including pauses. Session usage resets when the app server restarts.
+
+The NInfer preset requests a 262144-token context and four concurrent generations on a fresh launch. KV cache is shared across active requests. llama.cpp Q4 is a selectable backup. Set `PLANNER_CUDA_VISIBLE_DEVICES` in `.env.local` to select a GPU for NInfer.
 
 
 
-### Default local model: NInfer MTP3 / 256K
+### Default local model: NInfer / 256K
 `npm run dev` starts or reuses the configured local model. For a new NInfer launch, set `PLANNER_NINFER_BIN` and `PLANNER_NINFER_MODEL_PATH` in `.env.local`. Set `PLANNER_NINFER_LIBRARY_PATH` if the installation requires extra shared libraries. For llama.cpp, use `PLANNER_LLAMA_BIN` and `PLANNER_LLAMA_MODEL_PATH`. On Windows these paths refer to files inside WSL.
 
 - `npm run model:ninfer`: switch this project's owned model to NInfer on port 18086.
 - `npm run model:q4`: switch it to llama.cpp Q4_K_M, Q4 KV, MTP2, 256K on port 8002.
-- `npm run model:start`: start or reuse the selected engine.
+- Run `npm run model:start` to start or reuse the selected engine. An existing service keeps its current concurrency.
+- After stopping research, run `npm run model:start -- --engine ninfer --concurrency 4 --switch` from the UI installation that owns the running service to reload a matching NInfer process with up to four slots. Choose 1–6 slots based on available GPU memory. Use 6 to accommodate the largest Baseline wave if the runtime has capacity. A service with fewer slots can queue model calls while web searches overlap. Only single-slot mode enables MTP. The llama.cpp backup keeps its own settings.
 
 A successful switch writes the endpoint, alias, engine and 256K minimum into ignored `.env.local`. Restart the UI server to reload them. Switching stops only a matching PID recorded by this project. Runtime logs are in ignored `.local-runtime/model.log`. Install model files, engines and CUDA dependencies locally.
 
-Context is read from the active engine: `/v1/models` for NInfer, `/props` for llama.cpp. Planning refuses an active window below 262144. The response adapter uses streaming text and provider usage/timing fields; absent live counters remain blank rather than being guessed. Configuration status does not itself mean successful inference. Node execution and search use `/api/node` and share the same single-request model gate and telemetry.
+Context is read from the active engine: `/v1/models` for NInfer, `/props` for llama.cpp. Planning refuses an active window below 262144. The response adapter uses streaming text and provider usage/timing fields; absent live counters remain blank rather than being guessed. Configuration status does not itself mean successful inference. Studio uses `/api/node` with up to four concurrent Searchers in EBD and six in Baseline, each with separate telemetry. Other roles run exclusively.
 
 
-### Actual execution and final report
-Searchers request public DuckDuckGo HTML results, with up to ten distinct result snippets per task (or fewer if the page budget is lower). The query includes the subject and node title. No API key is needed. This first backend reads search snippets, not full pages, PDFs, or JavaScript-rendered statistics. Search outages, throttling and empty results stop the run with an explicit error rather than inventing sources. Research questions and node titles are sent to the search provider; model processing stays on the configured model endpoint.
+### Studio execution and final report
+Each local Searcher uses its planned public search terms or task label. Check the provider, effective query and source scope in **Attributes**. DuckDuckGo returns up to ten snippets. A challenge or rate limit pauses attempts there for two minutes. Current topics can fall back to Google News or GDELT, and background topics to Wikipedia or Crossref. For supported topics, bundled references are labeled explicitly. Headline and index records cannot establish claims about full articles. Selecting an API account for search instead sends the request to that provider and can incur charges.
 
-Other roles process their instructions and upstream output through the selected model. Execution is sequential, even when the graph contains independent branches. Pause finishes the active node before pausing. Stop aborts its request. Failures retain completed node logs. Completion opens **Final report** with terminal node outputs and a Markdown download. Inputs, outputs and timestamps remain available in the timeline and run history.
+Studio groups ready searches by strategy (EBD up to four, Baseline up to six). The plan and budget may call for fewer. The timeline shows overlapping requests. A failed branch contributes a missing-data notice. A search cut short at its token limit can contribute recovered source metadata only. Partial generated prose is discarded. The writer receives the limitations and the run is marked **With gaps**. If all searches fail, or the final writer fails, the run stops without a completed report. A malformed plan may use a disclosed local replacement after validation. Credentials, transport failures and refusals still produce errors.
 
-An explicit second-stage count such as `8 for review` requires eight Reader nodes; the synthesis/writing path must receive all branches. If the model ignores counts or leaves a branch without a Writer, the existing canvas is preserved with an error. Old plans can be regenerated using **Plan with AI**. Search snippets may be incomplete or stale: the model is instructed to disclose missing dates and statistics rather than invent a definitive ranking.
+An explicit second-stage count such as `8 for review` requires eight Reader nodes. The writing path must receive all branches. Search snippets can be incomplete or stale, so the model is instructed to disclose missing dates and statistics.
 
-Node metrics are correlated by request ID and saved with completed node events. Selecting a different node or replaying history never displays another request's metrics. Historical runs without recorded metrics show empty values. The header shows model activity and total tokens for the current app server session.
+Node metrics are correlated by request ID and saved with completed events. Earlier runs may have empty metrics where the data was unavailable.
+
+### Reproduce a full LangGraph comparison
+
+From the repository root, configure supported provider credentials in the ignored root `.env`, then run:
+
+```sh
+npm run research -- --strategy ebd --model haiku --task ebd --researchers 2
+npm run research -- --strategy baseline --model haiku --task ebd --researchers 2
+```
+
+The `ebd` task preserves the fixed question `What is EBD (Environment Based Design)?`. Use `--question "Your exact question"` for another request and `--model luna` for that configured profile. CLI records default to `local/runs/`. Hold the question, profile, researcher allowance and other run settings constant when comparing strategies. `npm run test:acceptance`, `npm run evaluate` and `npm run check:report` from the repository root run the packaged regression and fixed-fixture checks without live model calls.

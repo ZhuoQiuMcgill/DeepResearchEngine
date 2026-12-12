@@ -5,8 +5,11 @@
 import type { ResearchResult } from "./contracts.js";
 import { extractUrls, pageKey, urlKey } from "./urls.js";
 
+/** Both the engine and Studio supply notes and recorded source URLs. */
+export type CitationEvidence = { notes: string; sources: { url: string }[] };
+
 /** Report URLs that appear in no researcher's sources or notes. */
-export function unknownCitations(report: string, results: ResearchResult[]): string[] {
+export function unknownCitations(report: string, results: readonly CitationEvidence[]): string[] {
   const known = new Set<string>();
   for (const r of results) {
     for (const s of r.sources) known.add(pageKey(s.url));
@@ -44,7 +47,7 @@ export interface BindingCheck {
  * in some notes line that cites one of the same URLs. A heuristic for
  * misattributed citations, not a proof of correctness.
  */
-export function citationBinding(report: string, results: ResearchResult[]): BindingCheck {
+export function citationBinding(report: string, results: readonly CitationEvidence[]): BindingCheck {
   const linesByUrl = new Map<string, string[]>();
   for (const r of results) {
     // Notes are compared by whole line: a bullet's numbers belong to the URL at its end.

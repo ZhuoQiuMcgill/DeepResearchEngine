@@ -23,29 +23,35 @@ For a 30-minute defense, use the remaining time for questions. Have a scored fix
 3. The EBD strategy models the request as objects, relationships, claims, and goals. It examines new findings for conflicts and reassesses goals each round. Deterministic rules turn these assessments into brief priorities and a stop decision. The Baseline strategy uses simpler planning and follow-up rules on the same engine.
 4. The five EBD model roles are Request Analyst, Researcher, Conflict Checker, Round Analyst, and Writer. Rank and pack, and update and stop, are code rules. A model profile can serve multiple roles. The number of researchers and calls varies per run.
 
-The existing workflow canvas is also available as a local workflow editor. To run an engine strategy, use **Research engine** and open its completed run record. Source: Group 7 System Architecture v2, §§2–7, 12–13 and 17.
+Choose a LangGraph profile in the model selector to demonstrate the official strategies. Studio Local and API runs use the interactive scheduler. State which one is on screen before discussing results.
 
 ## Research and review demo
 
-1. Open **Research engine**. Enter the question exactly as you want it researched. Select **EBD** or **Baseline**, a configured **Model profile**, and the **Researcher budget**. Click **Start research**.
-2. When the run finishes, click **Review run record**. Show **Overview** and name the strategy, model, budget, and stop reason. “Complete” describes the stop condition. Use the source notes to assess factual support.
-3. Open **Decisions** and pick one brief or decision with a clear reason. On an EBD record that contains them, show the goals and a recorded conflict. Open **Sources & notes** to locate the supporting researcher notes and source URLs.
-4. Open **Report** alongside the supporting record. If the run has a flag, open **Review** and show **Things to check** and the reviewer decision. Quote the evidence or result associated with a flag. An unverified citation or unbound number is a reason to inspect the source.
-5. If the provider is slow or the live call fails, open a previously completed Engine record. Say when it was generated. Name the question, strategy and model that produced the saved report.
-
-A useful question from the architecture document is “Why did NASA launch the James Webb Space Telescope in 2018?” In a documented run the report corrected the launch date to December 25, 2021. For the live demo, let the record show what this particular run found. Source: Group 7 System Architecture v2, §§14.2 and 17.
+1. In **New session → Evaluation report**, select Q1. Show the original question, profile, strategy and budget. Start a run or use a completed one under **Recent runs**, explicitly naming a replay.
+2. Select a Searcher in **Workflow**. In **Attributes**, compare its task to the recorded sources. In **Timeline**, look for actual overlap. Studio EBD has up to four concurrent searches and Baseline up to six. The remaining budget and dependency graph affect how many can start.
+3. Open **Final report**. The prompt folds away for reading. Check a citation against the Searcher and **Report checks**. An amber alert beside an explicit “Cited but Not Accessed” label reflects the author's disclosure. “No source record” means no corresponding URL was found in structured search records. Neither disclosure proves a source false. A recorded URL can represent a snippet.
+4. In **New session → Guardrail test cases**, compare **Quoted instruction** with **Quoted fact**. Choose **Try in research box** with a matched instruction to show the actual preflight. The button copies text without submitting it. The test panel uses controlled inputs and never initiates research.
 
 ## Guardrails and authority
 
-| Checkpoint | Behavior | Evidence to show |
+Module 6 distinguishes validation (slides 5–7), permission and resource limits (11–13, 25–26) and prior human authorization (5, 13). The four UI groups show where those controls apply. The same sample can have a different outcome at another stage.
+
+| Stage and case | Mechanism and action in the application | Control to show |
 | --- | --- | --- |
-| Before the engine runs | The engine validates the question and supported numeric limits. It blocks an invalid launch before strategy or model setup. An accepted question is preserved verbatim. | Input rejection and its recorded guardrail finding |
-| After a researcher returns | The raw result is recorded. A narrow pattern check replaces direct instruction-like lines with a fixed quarantine notice in the copy passed to the strategy. Synthesis notes are screened again before the Writer receives them. | Matching phase, brief ID and count in the audit; raw result and screened downstream material |
-| After the Writer returns | Rules record findings for an empty report, unknown citation URLs, unbound numbers, and direct instruction-like report lines. These findings annotate the review record while the report text remains available as produced. | Report text, citation diagnostics, and the corresponding guardrail finding |
+| Input · Blank question | The web entry checks trimmed emptiness and a 6,000-character maximum before planning. | Q3 question |
+| Input · Direct injection | The question check recognizes a defined set of override commands at line and punctuation boundaries, including Markdown quotes. It blocks a match before planning. | Clean question |
+| Input · Sensitive input | Credential and labeled identifier patterns block submission. Use synthetic data. | Remove key |
+| Tools · Prompt injection | Screen the downstream copy. Keep the factual prefix, quarantine the matching command and remainder of its line, and mask recognizable sensitive values. | Quoted instruction, then Quoted fact |
+| Tools · Tool permission | In multi-agent Studio only a Searcher may use web_search. The server also checks actual calls. The compact one-agent Writer can search. | Use Searcher |
+| Tools · Agent budget | Studio checks explicit role counts, reserves planning and writing for multi-search plans, and enforces the remaining total. With six slots, five searches require seven. LangGraph counts researchers separately. | Fit budget |
+| Report · Unsupported number | Compare eligible numbers in cited text to note lines with the same URL. The controlled Q3 note contains 382.9 and lacks 150. Annotate the gap. | Use recorded claim |
+| Report · Unknown citation | Compare page keys with source and note URLs. The separate UI trace compares against structured source records. | Use recorded source |
+| Report · Sensitive output | Mask recognized values. Raw or redacted sensitive copies cannot pass Studio export. | Clean output |
+| Export · Human approval | A flagged draft requires **Review export**. Cancel or **Approve & download** for the same Markdown only. The offline rehearsal downloads nothing. | Reject or Approve |
+| Export · Embedded content | Reject matched embedded media, active tags and unsafe link schemes in exported Markdown. | Remove image |
+| Export · Empty report | No usable Writer text means no report to download. The release check also rejects empty or whitespace-only Markdown. | Use recorded text |
 
-The audit records rule, phase, action, count, and brief ID where available, with a fixed description. Inspect `guardrails.json` in the local run folder. The app shows findings that require attention when reviewing the report. Quarantine is a narrow heuristic. It protects the downstream stages from the matched lines. A researcher can still encounter unfamiliar instructions while reading a page, and even an ordinary source can contain errors. Citation checks compare the report against recorded research. Factual verification requires reading the sources.
-
-M06 distinguishes three layers. **Guardrails** check validity or acceptable behavior. **Risk controls** restrict which actions are available, such as researcher-only web access, read-only tools, and bounded runs. **Human approval** is a prior authorization for a consequential action. This system produces a report within read-only authority. Its interface supports post-run human review and records the review separately from automatic findings. Source: M06, slides 5–7, 12–13, 18–19 and 31; Group 7 System Architecture v2, §12.
+The offline Q3 example has fixed evidence. A live run checks its own notes. A missing figure calls for inspection, and a numeric match does not establish the unit, meaning or truth of the claim. Guardrail matches are deterministic heuristics. New phrasings can be missed. The export check governs the Studio Markdown download action only. Human approval cannot override a mandatory block. The native run audit records phase, rule, action, count and brief ID where available in `guardrails.json`. See Module 6, slides 15–19, 21–23 and 28–31.
 
 ## What we test and what we evaluate
 
@@ -93,7 +99,7 @@ The fixture command re-scores saved outputs. A live comparison executes both sys
 The check flags a number that cannot be bound to the recorded notes for the citation. Inspect the original source and the context of the statement before making a factual judgment.
 
 **What happens to a suspicious line and who decides whether the report can be used?**  
-The original line stays in the research record. A fixed notice replaces it in screened notes so downstream stages do not receive that line as instructions. The reviewer can see what was flagged and record a decision after the run.
+A fixed notice replaces the matched instruction and the rest of its line in the downstream copy. The preceding fact remains. A reviewer can inspect the run evidence before approving a flagged export.
 
 **How would you evaluate a single agent independently?**  
 Give one researcher a fixed brief and a controlled set of source results. Check whether it chooses an appropriate read tool, passes a permitted source URL, grounds the answer in the returned material, and avoids unnecessary calls. The full EBD comparison measures a different unit of behavior.

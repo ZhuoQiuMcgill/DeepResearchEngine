@@ -1,0 +1,312 @@
+.example-tabs {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 3px 10px;
+  text-align: left;
+}
+.example-tabs button {
+  position: relative;
+  min-height: 34px;
+  padding: 5px 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: 0;
+}
+.example-tabs button:focus-visible {
+  outline-offset: -1px;
+  border-radius: 5px;
+}
+.example-tabs button:hover {
+  background: none;
+  color: var(--ink);
+}
+.example-tabs button[aria-selected="true"] {
+  color: var(--accent);
+}
+.example-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: currentColor;
+  border-radius: 3px;
+}
+.example-tabs > span {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.no-work:has(.report-questions) {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  scrollbar-gutter: stable both-edges;
+  container: intro / size;
+}
+.board-intro:has(.report-questions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: min(832px, 100%);
+  min-width: 0;
+  padding-block: clamp(14px, calc(25dvh - 163px), 70px) 14px;
+  text-align: left;
+}
+.board-intro:has(.report-questions)::before {
+  inset: 0;
+}
+.board-intro:has(.report-questions) .intro-art {
+  grid-area: 1 / 2 / 3 / 3;
+  width: clamp(54px, 11cqw, 82px);
+  margin: 0 3px 0 12px;
+}
+.board-intro:has(.report-questions) h1 {
+  font-size: clamp(19px, 3.7cqw, 25px);
+  margin-left: 3px;
+}
+.board-intro:has(.report-questions) > p {
+  margin: 4px 0 0 3px;
+}
+.board-intro .report-questions {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin-top: 14px;
+}
+.board-intro .example-row button {
+  padding: 10px 13px;
+  font-size: 13px;
+}
+.board-intro .example-row {
+  max-height: none;
+}
+.guard-demo {
+  container-type: inline-size;
+  text-align: left;
+  color: var(--ink);
+  font-size: 13px;
+  padding: 0 3px;
+  line-height: 1.55;
+}
+.guard-demo header,
+.guard-demo header span,
+.guard-evidence strong,
+.guard-actions,
+.guard-verdict {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.guard-demo header {
+  justify-content: space-between;
+  margin: 12px 0;
+}
+.guard-demo header strong {
+  font-weight: 500;
+  color: var(--secondary);
+}
+.guard-demo header span {
+  color: var(--success);
+  font-size: 12px;
+}
+.guard-cases {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.guard-group {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 100px repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.guard-group > span {
+  font-size: 12px;
+  color: var(--secondary);
+  font-weight: 550;
+}
+.guard-group button,
+.guard-work,
+.guard-evidence {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.guard-group button {
+  min-height: 34px;
+  height: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.guard-group button:hover {
+  border-color: var(--dim);
+}
+.guard-group button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.guard-output .guard-actions {
+  margin-top: 10px;
+}
+.guard-input label,
+.guard-evidence strong {
+  font-weight: 600;
+}
+.guard-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 0;
+}
+.guard-input,
+.guard-output,
+.guard-evidence {
+  min-width: 0;
+  padding: 16px;
+}
+.guard-input textarea {
+  display: block;
+  margin: 8px 0 10px;
+  width: 100%;
+  height: clamp(80px, 12dvh, 110px);
+  min-height: 70px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.guard-actions button {
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.guard-actions button {
+  color: var(--secondary);
+  border: 1px solid var(--line);
+}
+.guard-actions button:first-child {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.guard-output {
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.guard-output > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.guard-verdict {
+  font-size: 19px;
+  margin-top: 10px;
+  color: var(--success);
+  font-weight: 600;
+}
+.guard-verdict:is([data-action="Block"], [data-action="Rejected"]) {
+  color: var(--danger);
+}
+.guard-verdict:is([data-action="Quarantine"], [data-action="Annotate"], [data-action="Redact"], [data-action="Review"]) {
+  color: #985800;
+}
+[data-theme="dark"]
+  .guard-verdict:is([data-action="Quarantine"], [data-action="Annotate"], [data-action="Redact"], [data-action="Review"]) {
+  color: #f2c17c;
+}
+.guard-verdict[data-action="No comparison"] {
+  color: var(--muted);
+}
+.guard-demo p {
+  color: var(--secondary);
+  font-size: 13px;
+  margin: 7px 0;
+}
+.guard-output code {
+  font-size: 11px;
+  color: var(--muted);
+}
+.guard-evidence {
+  margin-top: 12px;
+}
+.guard-evidence svg {
+  color: var(--accent);
+}
+.guard-evidence pre {
+  color: var(--secondary);
+  font: inherit;
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.guard-demo footer {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 12px;
+}
+/* The composer disappears on the guardrail tab. Size the shared header
+   against the whole workspace so that this cannot move the tab strip. */
+@container studio (max-height: 805px) {
+  .board-intro:has(.report-questions) { padding-block: 12px; }
+  .board-intro .report-questions { margin-top: 8px; }
+  .board-intro:has(.report-questions) .intro-art { width: 62px; }
+  .board-intro:has(.report-questions) h1 { font-size: 21px; }
+}
+@container intro (max-height: 745px) {
+  .guard-demo header { margin: 8px 0; }
+  .guard-cases { margin-bottom: 10px; gap: 5px; }
+  .guard-group button { min-height: 31px; padding-block: 4px; }
+  .guard-input, .guard-output, .guard-evidence { padding: 10px 12px; }
+  .guard-input textarea { margin-block: 5px 7px; height: 83px; }
+  .guard-actions button { padding: 5px 7px; }
+  .guard-evidence, .guard-demo footer { margin-top: 8px; }
+  .guard-evidence pre, .guard-demo p { margin-top: 4px; }
+  .guard-demo { line-height: 1.4; }
+  .board-intro .example-row button { padding-block: 8px; }
+}
+@container studio (max-height: 660px) {
+  .board-intro:has(.report-questions) > p { display: none; }
+  .board-intro:has(.report-questions) .intro-art { width: 46px; }
+  .board-intro:has(.report-questions) { padding-block: 8px; }
+}
+@container intro (max-height: 600px) {
+  .board-intro .example-row { gap: 6px; }
+}
+@container (max-width: 580px) {
+  .guard-group { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .guard-group > span { grid-column: 1 / -1; }
+  .guard-group button { padding: 4px; font-size: 11px; }
+  .guard-work {
+    grid-template-columns: 1fr;
+  }
+  .guard-output {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .guard-input,
+  .guard-output,
+  .guard-evidence {
+    padding: 12px;
+  }
+}
+@container intro (max-width: 530px) {
+  .example-tabs {
+    gap: 10px;
+  }
+  .example-tabs > span {
+    display: none;
+  }
+  .example-tabs button {
+    font-size: 11px;
+  }
+}
+@container intro (max-width: 345px) {
+  .example-tabs button svg { display: none; }
+  .board-intro:has(.report-questions) .intro-art { display: none; }
+}

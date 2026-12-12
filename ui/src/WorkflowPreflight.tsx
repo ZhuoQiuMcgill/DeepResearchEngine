@@ -6,6 +6,7 @@ import "./WorkflowPreflight.css";
 type Props = {
   workflow: Workflow;
   model?: { profile: "local" | "api"; name: string };
+  searchProvider?: string;
   onClose: () => void;
   onStart: () => void;
 };
@@ -36,6 +37,7 @@ function preview(workflow: Workflow) {
 export function WorkflowPreflight({
   workflow,
   model,
+  searchProvider,
   onClose,
   onStart,
 }: Props) {
@@ -114,7 +116,7 @@ export function WorkflowPreflight({
             <>
               <p>
                 <strong>
-                  {model.profile === "api" ? "API model" : "Local Qwen"}
+                  {model.profile === "api" ? "API model" : "Local"}
                 </strong>
                 {` · ${model.name}`}. Tasks run one at a time. Keep this tab
                 open during the run.
@@ -129,13 +131,20 @@ export function WorkflowPreflight({
           ) : (
             <p>Connect a model to start this workflow.</p>
           )}
-          {hasSearch && (
-            <p>
-              Search tasks send query text based on the question and task title
-              to DuckDuckGo. They use public result snippets and links as source
-              material.
-            </p>
-          )}
+          {hasSearch &&
+            (searchProvider ? (
+              <p>
+                Search tasks send the question and task instructions to{" "}
+                {searchProvider} for web search.
+              </p>
+            ) : (
+              <p>
+                Search tasks send query text based on the question and task
+                title to DuckDuckGo. If web search is unavailable, the
+                Environment-Based Design and Wikipedia/OpenStreetMap
+                contribution accuracy examples can use bundled references.
+              </p>
+            ))}
         </div>
       </div>
 

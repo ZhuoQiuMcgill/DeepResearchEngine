@@ -13,7 +13,8 @@ if (!file) {
   process.exit(2);
 }
 const spec = JSON.parse(readFileSync(file, "utf8"));
-if (process.argv.includes("--dry-run")) {
+// PowerShell's npm wrapper may consume --dry-run as an npm configuration option.
+if (process.argv.includes("--dry-run") || /^(true|1)$/i.test(process.env.npm_config_dry_run ?? "")) {
   const { jobs } = planJobs(spec);
   for (const j of jobs) console.log(`${j.taskId} | ${j.strategy.label} | ${j.model} | #${j.repeat}`);
   console.log(`${jobs.length} run(s)`);

@@ -26,6 +26,20 @@ describe("citation diagnostics", () => {
     expect(b).toMatchObject({ checked: 1, unbound: 0 });
   });
 
+  it("distinguishes a Q3 recorded amount from a derived estimate citing the same page", () => {
+    // Controlled reconstruction of Round 1 report R6c0f5d6b, not the historical notes.
+    const url = "https://moatmap.ai/deep-dive/281820.KS";
+    const ref = `[MoatMap](${url})`;
+    const notes = [result(`Revenue in 2025 was KRW 382.9 billion. ${ref}`, [url])];
+    const reported = `Revenue in 2025 was KRW 382.9 billion ${ref}.`;
+    const estimate = `Estimated slurry revenue was roughly KRW 150 billion ${ref}.`;
+    expect(unknownCitations(estimate, notes)).toEqual([]);
+    expect(citationBinding(reported, notes)).toMatchObject({ checked: 1, unbound: 0 });
+    const check = citationBinding(estimate, notes);
+    expect(check).toMatchObject({ checked: 1, unbound: 1 });
+    expect(check.examples[0]?.missing).toEqual(["150"]);
+  });
+
   it("flags numbers cited with a different URL", () => {
     const b = citationBinding("Quest 3 weighs 515 g ([Source](https://apple.com/vp)).", [result(NOTES)]);
     expect(b.unbound).toBe(1);

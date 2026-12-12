@@ -1,0 +1,36 @@
+{
+  "name": "rubric-eval-ext4-main",
+  "description": "Round 3 reproduction for Haiku and Luna. Four additional ResearchRubrics domains, seed 691 continued (q7=6847465956a0f6376a605451, q8=6847465956a0f6376a6053f2, q9=6847465956a0f6376a6054a7, q10=6847465956a0f6376a6053bb). Reconstructed from analysis/round3/results.md at 077a66e and the original dataset.",
+  "tasks": [
+    {
+      "id": "q7",
+      "question": "Write an accurate historical depiction of a realistic timeline that would lead the Germans and the Axis powers to winning World War II. What would need to happen for the Germans to succeed, and how would this have affected the World after and what would a potential world in the present day look like as a result?"
+    },
+    {
+      "id": "q8",
+      "question": "Provide an analysis of the 2025 NBA finals, focusing on what tactical changes were made and how they affected the outcome of the games. Talk about rotations, defensive and offensive schemes, as well as important statistics. "
+    },
+    {
+      "id": "q9",
+      "question": "Compare the effectiveness and potential long-term consequences of Universal Basic Income (UBI) programs in developed countries with pilot programs in Finland, Canada, and the U.S., utilizing data from peer-reviewed economic studies and policy analysis and commentary from experts published post-2015."
+    },
+    {
+      "id": "q10",
+      "question": "I want a comprehensive research paper on the history of probability problems involving circles and stochastically selecting points or lines across the circle's circumference. As an introduction, start off by explaining in depth the solution to the following problem: \"7 points are randomly chosen on the circumference of a circle, what is the probability that they all lie within a semi-circular arc (that is an arc half the circle's size)?\" and then provide related problems and their solutions and a general solution methodology for this style of problem. Then provide a history of interesting problems along these specifications, specifically I would like you to give me an overview of the lazy caterer's sequence and the n cuts to a cake problem. "
+    }
+  ],
+  "strategies": [
+    "baseline",
+    "ebd"
+  ],
+  "repeats": 1,
+  "budget": {
+    "researchersTotal": 6
+  },
+  "concurrency": 4,
+  "parallelRuns": 3,
+  "models": [
+    "haiku",
+    "luna"
+  ]
+}

@@ -18,6 +18,7 @@ export async function runAnthropic(profile: AnthropicProfile, call: AdapterCall)
   const model = new ChatAnthropic({
     model: profile.model,
     maxTokens: profile.maxOutputTokens,
+    ...(profile.maxOutputTokens > 21_000 ? { streaming: true, streamUsage: true } : {}),
     outputConfig: { effort: profile.effort },
     maxRetries: 2,
     callbacks: call.callbacks,

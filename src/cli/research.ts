@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { TASKS } from "../config/tasks.js";
 import { shutdownTracing } from "../observability/langfuse.js";
 import { runOne } from "../platform/run.js";
+import { strategyConcurrency } from "../platform/search-capacity.js";
 
 const { values } = parseArgs({
   options: {
@@ -32,7 +33,7 @@ const summary = await runOne(
     profile: values.model!,
     researchersTotal: Number(values.researchers),
     maxRounds: 8,
-    concurrency: 4,
+    concurrency: strategyConcurrency(values.strategy!),
     researcherTimeoutMs: 8 * 60_000,
     outDir: values.out!,
   },

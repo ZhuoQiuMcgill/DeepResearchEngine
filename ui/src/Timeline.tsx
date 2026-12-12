@@ -56,7 +56,6 @@ export function Timeline({
             aria-expanded={expanded === row.id}
             onClick={() => {
               setExpanded(expanded === row.id ? null : row.id);
-              onSelect(row.id);
             }}
           >
             <span className="waterfall-name">
@@ -78,9 +77,10 @@ export function Timeline({
           </button>
           {expanded === row.id && (
             <div className="node-logs">
-              <div className="log-note">
-                Recorded demo activity · elapsed time includes pauses
-              </div>
+              <button type="button" onClick={() => onSelect(row.id)}>
+                View agent details
+              </button>
+              <div className="log-note">Elapsed time includes pauses</div>
               {row.logs.map((log) => (
                 <article key={log.id}>
                   <div>

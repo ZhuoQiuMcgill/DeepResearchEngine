@@ -1,4 +1,5 @@
 export type Metrics = {
+  providerRequestId?: string;
   phase: string;
   started: number;
   elapsedMs: number;
@@ -42,6 +43,7 @@ export async function readModelResponse(response: Response, metrics: Metrics) {
     updateMetrics(metrics, data);
     return data;
   }
+  let finishReason: string | undefined;
   let content = "",
     pending = "";
   const decoder = new TextDecoder();
@@ -52,6 +54,7 @@ export async function readModelResponse(response: Response, metrics: Metrics) {
     const data = JSON.parse(payload);
     if (data.error) throw new Error("Provider stream failed");
     updateMetrics(metrics, data);
+    finishReason = data.choices?.[0]?.finish_reason ?? finishReason;
     const delta = data.choices?.[0]?.delta?.content;
     if (typeof delta === "string" && delta.length) {
       if (metrics.firstTokenMs === null)
@@ -84,5 +87,5 @@ export async function readModelResponse(response: Response, metrics: Metrics) {
   } finally {
     reader.releaseLock();
   }
-  return { choices: [{ message: { content } }] };
+  return { choices: [{ message: { content }, finish_reason: finishReason }] };
 }

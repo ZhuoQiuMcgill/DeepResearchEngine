@@ -4,12 +4,20 @@
  * writes the run record.
  */
 import { createHash, randomBytes } from "node:crypto";
+import type { CallbackHandlerMethods } from "@langchain/core/callbacks/base";
+import { withRunOutputLimit } from "./output-limit.js";
 import { getProfile, type ModelProfile } from "../config/models.js";
 import type { ResearchResult } from "../core/contracts.js";
 import type { JsonValue } from "../core/strategy.js";
-import { inputFindings, type GuardrailFinding } from "../core/run-guardrails.js";
+import {
+  inputFindings,
+  type GuardrailFinding,
+} from "../core/run-guardrails.js";
 import type { DecisionRecord } from "../graph/skeleton.js";
-import { runResearchModule, type CitationCheck } from "../module/research-module.js";
+import {
+  runResearchModule,
+  type CitationCheck,
+} from "../module/research-module.js";
 import { startTracing } from "../observability/langfuse.js";
 import { UsageLedger } from "../observability/usage.js";
 import { RunRecorder } from "./recorder.js";
@@ -30,6 +38,8 @@ export interface RunSpec {
   strategy: StrategySelection;
   /** Model profile name, see src/config/models.ts. */
   profile: string;
+  /** Optional per-run output cap across roles; does not alter shared profiles. */
+  maxOutputTokens?: number;
   researchersTotal: number;
   maxRounds: number;
   concurrency: number;
@@ -74,19 +84,73 @@ function profileRecord(p: ModelProfile) {
 }
 
 function makeRunId(label: string, profile: string, question: string): string {
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\..+/, "")
+    .replace("T", "-");
   const hash = createHash("sha256").update(question).digest("hex").slice(0, 6);
   return `${stamp}-${label}-${profile}-${hash}-${randomBytes(2).toString("hex")}`;
 }
 
-export async function runOne(spec: RunSpec, log: (line: string) => void = () => {}): Promise<RunSummary> {
-  const profile = getProfile(spec.profile);
+export async function runOne(
+  spec: RunSpec,
+  log: (line: string) => void = () => {},
+  live?: {
+    onReady(runId: string): void;
+  },
+): Promise<RunSummary> {
+  const profile = withRunOutputLimit(getProfile(spec.profile), spec.maxOutputTokens);
   const label = spec.strategy.label ?? spec.strategy.name;
   const runId = makeRunId(label, profile.name, spec.question);
   const recorder = new RunRecorder(spec.outDir, runId);
   const today = new Date().toISOString().slice(0, 10);
   const code = codeVersion();
-  await recorder.init({ ...spec, profile: profileRecord(profile), today, code }, spec.question);
+  await recorder.init(
+    { ...spec, profile: profileRecord(profile), today, code },
+    spec.question,
+  );
+  live?.onReady(runId);
+  // Record real LangGraph node boundaries for the local UI. Nested model/tool
+  // callbacks are deliberately omitted, as they can contain provider diagnostics.
+  const nodeRuns = new Map<
+    string,
+    { node: string; briefId?: string; round?: number }
+  >();
+  const progress: CallbackHandlerMethods & { awaitHandlers: boolean } = {
+    awaitHandlers: true,
+    async handleChainStart(_chain, inputs, id, _type, tags, metadata) {
+      const name = metadata?.langgraph_node;
+      if (
+        !live ||
+        typeof name !== "string" ||
+        !tags?.some((tag) => /^graph:step:\d+$/.test(tag)) ||
+        !["plan", "research", "observe", "finalize", "write"].includes(name)
+      )
+        return;
+      const data = {
+        node: name,
+        ...(inputs.brief?.id
+          ? { briefId: inputs.brief.id, round: inputs.brief.round }
+          : {}),
+        ...(typeof inputs.round === "number" ? { round: inputs.round } : {}),
+      };
+      nodeRuns.set(id, data);
+      await recorder.event("node-start", data);
+    },
+    async handleChainEnd(_outputs, id) {
+      const data = nodeRuns.get(id);
+      if (!data) return;
+      nodeRuns.delete(id);
+      await recorder.event("node-end", data);
+    },
+    async handleChainError(_error, id) {
+      const data = nodeRuns.get(id);
+      if (!data) return;
+      nodeRuns.delete(id);
+      await recorder.event("node-error", data);
+    },
+  };
   const ledger = new UsageLedger(profile.pricing);
   const started = Date.now();
 
@@ -104,7 +168,10 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
       for (const finding of blocked) await recordGuardrail(finding);
       throw new Error("Run input rejected by guardrails.");
     }
-    const strategy = await createStrategy(spec.strategy.name, spec.strategy.options);
+    const strategy = await createStrategy(
+      spec.strategy.name,
+      spec.strategy.options,
+    );
     out = await runResearchModule({
       question: spec.question,
       strategy,
@@ -116,16 +183,23 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
       runId,
       today,
       ledger,
-      ...(tracing.handler ? { callbacks: [tracing.handler] } : {}),
+      callbacks: [
+        ...(tracing.handler ? [tracing.handler] : []),
+        ...(live ? [progress] : []),
+      ],
       hooks: {
         onGuardrail: recordGuardrail,
         onDecision: async (d: DecisionRecord) => {
           await recorder.onDecision(d);
-          log(`[${runId}] ${d.phase} -> round ${d.round}: ${d.accepted.length} brief(s)${d.dropped.length ? `, ${d.dropped.length} dropped` : ""}${d.invalid.length ? `, ${d.invalid.length} invalid` : ""}${d.stop ? ", stop" : ""}`);
+          log(
+            `[${runId}] ${d.phase} -> round ${d.round}: ${d.accepted.length} brief(s)${d.dropped.length ? `, ${d.dropped.length} dropped` : ""}${d.invalid.length ? `, ${d.invalid.length} invalid` : ""}${d.stop ? ", stop" : ""}`,
+          );
         },
         onResult: async (r: ResearchResult) => {
           await recorder.onResult(r);
-          log(`[${runId}] ${r.brief.id} ${r.status} ${Math.round(r.durationMs / 1000)}s searches=${r.usage.searches} reads=${r.usage.pageReads}${r.diagnostics.length ? ` diag=${r.diagnostics.length}` : ""}`);
+          log(
+            `[${runId}] ${r.brief.id} ${r.status} ${Math.round(r.durationMs / 1000)}s searches=${r.usage.searches} reads=${r.usage.pageReads}${r.diagnostics.length ? ` diag=${r.diagnostics.length}` : ""}`,
+          );
         },
         onSynthesis: (s, d) => recorder.onSynthesis(s, d),
       },
@@ -140,7 +214,11 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
       results: [],
       decisions: [],
       researchersUsed: 0,
-      citationCheck: { reportUrls: 0, unknownUrls: [], binding: { checked: 0, unbound: 0, examples: [] } },
+      citationCheck: {
+        reportUrls: 0,
+        unknownUrls: [],
+        binding: { checked: 0, unbound: 0, examples: [] },
+      },
       diagnostics: [],
     };
   } finally {
@@ -157,7 +235,13 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
     status: out.status,
     ...(out.error ? { error: out.error.split("\n")[0]! } : {}),
     question: spec.question,
-    strategy: { name: spec.strategy.name, label, ...(spec.strategy.options !== undefined ? { options: spec.strategy.options } : {}) },
+    strategy: {
+      name: spec.strategy.name,
+      label,
+      ...(spec.strategy.options !== undefined
+        ? { options: spec.strategy.options }
+        : {}),
+    },
     profile: profile.name,
     model: profile.model,
     tags: spec.tags ?? {},
@@ -166,7 +250,10 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
     rounds: Math.max(0, ...out.results.map((r) => r.brief.round)),
     researchersUsed: out.researchersUsed,
     researchersBudget: spec.researchersTotal,
-    results: { ok: out.results.filter((r) => r.status === "ok").length, failed: out.results.filter((r) => r.status === "failed").length },
+    results: {
+      ok: out.results.filter((r) => r.status === "ok").length,
+      failed: out.results.filter((r) => r.status === "failed").length,
+    },
     searches: total.searches,
     pageReads: total.pageReads,
     usageByRole: ledger.byRole,
@@ -179,4 +266,3 @@ export async function runOne(spec: RunSpec, log: (line: string) => void = () => 
   await recorder.json("summary.json", summary);
   return summary;
 }
-

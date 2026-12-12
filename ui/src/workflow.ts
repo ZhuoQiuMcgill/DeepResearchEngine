@@ -16,6 +16,7 @@ export type Data = {
   role: Role;
   description: string;
   prompt: string;
+  searchQuery?: string;
   model: string;
   budget: number;
   status: Status;
@@ -169,6 +170,10 @@ export function parseWorkflow(text: string): Workflow {
         role: n.data.role,
         description: n.data.description,
         prompt: n.data.prompt,
+        ...(typeof n.data.searchQuery === "string" &&
+          n.data.searchQuery.length <= 160 && {
+            searchQuery: n.data.searchQuery,
+          }),
         model: n.data.model,
         budget: n.data.budget,
         status: "idle",
@@ -197,6 +202,11 @@ export function parseWorkflow(text: string): Workflow {
 }
 export type RunEvent = {
   performance?: NodePerformance;
+  sources?: { title: string; url: string }[];
+  sourceScope?: string;
+  notice?: string;
+  partial?: boolean;
+  tool?: { name: string; query: string };
   details?: {
     input: string;
     instruction: string;

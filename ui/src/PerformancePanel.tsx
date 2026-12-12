@@ -3,6 +3,7 @@ import type { Metrics } from "../server/telemetry";
 import type { ModelProfileId } from "./aiPlanner";
 export type Snapshot = {
   requestId?: string | null;
+  active?: (NodePerformance & { requestId: string | null })[];
   model: string;
   busy: boolean;
   runtime: {
@@ -13,7 +14,11 @@ export type Snapshot = {
   };
   metrics: Metrics;
   usage: { requests: number; inputTokens: number; outputTokens: number };
-  config: { temperature: number; maxOutputTokens: number; thinking: string };
+  config: {
+    temperature: number | null;
+    maxOutputTokens: number;
+    thinking: string;
+  };
 };
 const number = (n: number | null | undefined, digits = 0) =>
   n == null
@@ -68,8 +73,11 @@ export function nodePerformance(
   live?: Snapshot | null,
 ): NodePerformance | undefined {
   const latest = events.at(-1);
-  if (latest?.status === "running" && live?.requestId === latest.id)
-    return live;
+  if (latest?.status === "running") {
+    const match = live?.active?.find((row) => row.requestId === latest.id);
+    if (match) return match;
+    if (live?.requestId === latest.id) return live;
+  }
   return latest?.performance;
 }
 export function PerformancePanel({
@@ -148,6 +156,14 @@ export function PerformancePanel({
       <dl>
         <dt>Engine</dt>
         <dd>{data?.runtime.engine || "Not reported"}</dd>
+        {m?.providerRequestId && (
+          <>
+            <dt>Provider request ID</dt>
+            <dd style={{ overflowWrap: "anywhere", userSelect: "all" }}>
+              {m.providerRequestId}
+            </dd>
+          </>
+        )}
         <dt>Model weights</dt>
         <dd>{data?.runtime.modelFile || "Not reported"}</dd>
         <dt>Concurrent slots</dt>

@@ -1,0 +1,26 @@
+.research-studio a.citation-caution {
+  color: #87500d;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+}
+.research-studio[data-theme="dark"] a.citation-caution {
+  color: #ffcd80;
+}
+.research-studio a.citation-caution:is(:hover, :focus-visible) {
+  text-decoration-style: solid;
+}
+.citation-caution svg {
+  vertical-align: -0.13em;
+  margin-inline-end: 0.3em;
+}
+.citation-caution small {
+  display: inline-block;
+  margin-inline-start: 0.5em;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 4px;
+  padding: 0.05em 0.45em;
+  font-size: 0.8em;
+  line-height: 1.5;
+  font-weight: 550;
+}
