@@ -13,7 +13,7 @@ import { acceptProposals, analystMessage, applyJudgments, checkRound, repairRoun
 import { applyConflicts, checkConflicts, resolveClaimChecks, settleBlock, settlePriority } from "./rounds/conflicts.js";
 import { headingGoals, hostsIn, readResult, splitNotes } from "./rounds/evidence.js";
 import type { EbdState } from "./state.js";
-import { buildGuidance, buildMaterial, buildOutline, lengthLimit, plain } from "./synthesis.js";
+import { buildGuidance, buildMaterial, buildOutline, plain } from "./synthesis.js";
 
 const E1 = EXAMPLES[0]!;
 const options = parseOptions({});
@@ -697,10 +697,28 @@ describe("writer input (section 12)", () => {
     expect(buildGuidance(s)).not.toContain("What each part of the report must contain");
     expect(buildGuidance(s)).not.toContain("One source says 4%, another 1%.");
     expect(buildOutline(s)).not.toContain("Where the sources disagree");
-    s.analysis.client_directives = [{ kind: "report_format", text: "Deliver a one-page summary.", evidence: ["a one-page summary"] }];
-    expect(lengthLimit(s.analysis)).toBe("a one-page summary");
-    expect(buildGuidance(s)).toContain('The client limits the length ("a one-page summary"). This comes before everything below');
-    expect(lengthLimit({ ...s.analysis, client_directives: [{ kind: "report_format", text: "Use bullet points.", evidence: [] }] })).toBeNull();
+    s.analysis.client_directives = [
+      { kind: "report_format", text: "Deliver a one-page summary.", evidence: ["a one-page summary"] },
+      { kind: "report_format", text: "Include the full report.", evidence: ["the full report"] },
+    ];
+    const guidance = buildGuidance(s);
+    expect(guidance).toContain("a one-page summary");
+    expect(guidance).toContain("the full report");
+    expect(guidance).toContain("only to the deliverable it names");
+    expect(guidance).not.toContain("at most one sentence");
+  });
+
+  it.each([
+    ["A comprehensive report, not a short answer.", "a comprehensive report"],
+    ["Write a detailed policy brief.", "a detailed policy brief"],
+    ["Cover short-term impact.", "short-term impact"],
+    ["Use between 9,000 and 10,000 words.", "between 9,000 and 10,000 words"],
+  ])("preserves the format without adding a brevity rule for %s", (text, quote) => {
+    const s = stateOf();
+    s.analysis.client_directives = [{ kind: "report_format", text, evidence: [quote] }];
+    const guidance = buildGuidance(s);
+    expect(guidance).toContain(quote);
+    expect(guidance).not.toMatch(/client limits the length|leave out detail/i);
   });
 
   it("keeps whole notes lines grouped by goal and leaves out off-target lines", () => {

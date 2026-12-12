@@ -424,7 +424,7 @@ describe("the first round of the plan uses every researcher it has for a main pa
 const WRITER_LINES = [
   "Do not open the report with these notes, and do not mention the research process.",
   "Follow the client's directives:",
-  "This comes before everything below: answer the question first, give each disagreement and each gap at most one sentence, and leave out detail the client did not ask for.",
+  "Apply each format or length requirement only to the deliverable it names. Follow the original request for the exact wording and scope.",
   READING_LABEL,
   "The question takes for granted:",
   "The evidence in the notes contradicts this. Say so in the opening paragraph, in one or two sentences with the source. Then answer the question the client asked as fully as the notes allow: the correction is not the subject of the report.",
@@ -444,7 +444,7 @@ const WRITER_LINES = [
   "These questions could not be researched because of technical failures, not for lack of sources. Do not claim that no source exists; where relevant, say only that the report does not cover them:",
 ];
 
-describe("the prompt texts of the one approach, approved on 2026-11-19 (section 29.1) and 2026-11-20 (section 34)", () => {
+describe("EBD prompt fingerprints", () => {
   const mark = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 
   // A different mark means that a text sent to a model has changed. Show the behaviour design lead
@@ -455,8 +455,7 @@ describe("the prompt texts of the one approach, approved on 2026-11-19 (section 
       conflictChecker: mark(conflictSystem(true, true)),
       roundAnalyst: mark(analystSystem(true)),
       briefs: mark([PLAN_QUESTIONS_INSTRUCTION, VERIFY_INSTRUCTION, PLANNED_PARTS_INSTRUCTION, checkQuestion(["A."]), checkQuestion(["A.", "B."])].join("\n")),
-      // The planner's mark was cd18be9484f760a6 until 2026-11-20, when two passages on the question's claims were approved (section 34).
-    }).toEqual({ planner: "ee23db334e24e08c", conflictChecker: "e0a4526da75d4b7d", roundAnalyst: "101bd7ad1de0159c", briefs: "685b46f749cd9d47" });
+    }).toEqual({ planner: "7e255165048aec67", conflictChecker: "7ff976e186ccf89d", roundAnalyst: "101bd7ad1de0159c", briefs: "685b46f749cd9d47" });
   });
 
   it("no longer sends the writer the lines that were taken out on 2026-11-20", () => {

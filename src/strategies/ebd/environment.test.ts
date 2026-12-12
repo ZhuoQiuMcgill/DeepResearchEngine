@@ -210,11 +210,29 @@ describe("init: the plan from the environment analysis", () => {
     expect((b.state as EbdState).goals.filter((g) => g.origin.type === "assumed").map((g) => g.need)).toEqual(["necessary", "completing", "completing", "completing"]);
   });
 
-  it("stops at once on a request that is out of scope", async () => {
-    const { model } = planner({ status: "out_of_scope", status_reason: "The request asks for a poem.", restated_request: "The client asks for a poem.", subject: "a poem" });
+  it("confirms a non-research request before stopping without briefs", async () => {
+    const { model, calls } = planner({ status: "out_of_scope", status_reason: "The request asks for a poem.", restated_request: "The client asks for a poem.", subject: "a poem" });
     const step = await create().init({ question: "Write me a poem about libraries." }, ctx(model));
+    expect(calls).toHaveLength(2);
     expect(step.decision).toMatchObject({ briefs: [], stop: true });
     expect((step.state as EbdState).stop).toMatchObject({ kind: "out_of_scope", reason: "The request asks for a poem." });
+  });
+
+  it("recovers when the planner mistakes authoring a proposal for a non-research request", async () => {
+    const question = "Write a proposal to reopen the Ashby library using evidence from comparable towns.";
+    const { model, calls } = planner({ ...clone(), status: "out_of_scope", status_reason: "This asks for a proposal.", parts: [] }, clone());
+    const step = await create().init({ question }, ctx(model));
+    const s = step.state as EbdState;
+    expect(calls).toHaveLength(2);
+    expect(s.step.calls[1]!.input).toContain("Reconsider scope");
+    expect(s.question).toBe(question);
+    expect(step.decision.stop).toBe(false);
+    expect(step.decision.briefs.length).toBeGreaterThan(0);
+  });
+
+  it("cannot use an unconfirmed refusal as the fallback after a malformed reply", async () => {
+    const { model } = planner({ ...clone(), status: "out_of_scope", status_reason: "This asks for a scenario." }, {});
+    await expect(create().init({ question: QUESTION }, ctx(model))).rejects.toThrow("no usable plan");
   });
 
   it("retries once with the errors, and uses the valid parts when the retry fails too", async () => {

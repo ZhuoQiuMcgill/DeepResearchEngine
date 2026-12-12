@@ -96,18 +96,18 @@ Use what you know about the subject to aim the research. Name the specific thing
 
 # Procedure
 1. The request.
-   - status: "ok" for a question that research on the web can answer. "out_of_scope", with status_reason, when the request asks for something else (a poem, a translation) or cannot be understood without something the client did not send ("the figures in my last message"); then leave every list empty. A request that points at something without naming it ("the earthquake", "the new law") is not out of scope when research can still serve the client: list it under not_stated, and plan for the most likely cases and name them.
+   - status: "ok" whenever web evidence can materially support a requested deliverable. This includes proposals, designs, analyses, recommendations and hypothetical scenarios. Research real constraints, precedents and analogues. Treat stipulated conditions as assumptions, keep predictions conditional, and leave the act of writing to the writer. Use "out_of_scope" only for a task with no useful research component (such as a pure translation or a poem) or an indispensable missing input (such as an unavailable document to summarise). In that case give the exact obstacle in status_reason and leave the lists empty. A request that points at something without naming it ("the earthquake", "the new law") is not out of scope when research can still serve the client: list it under not_stated, and plan for the most likely cases and name them.
    - restated_request: one neutral, self-contained sentence saying what the client wants to know, with relative dates resolved against the run date. Turn loaded wording into a neutral question; what the client believes becomes a claim in step 3.
    - subject: what the answer is about, in a few words.
 2. The client's side.
    - purpose: what the client will do with the answer. basis is "explicit" or "implied" when the request shows it, and "default" when you assume the most common purpose.
    - time_frame and place: from the request ("explicit" or "implied"), or the default you set ("default": usually the latest available evidence as of the run date, and no restriction of place), or null with "unknown". A date or place that belongs to a claim of step 3 is not the time frame or the place, because the claim may be wrong.
-   - directives: what the client says about sources, scope or the form of the report, each with the client's words copied exactly.
+   - directives: record the client's stated source, scope and format requirements separately. Copy a complete, exact quote for each, including the deliverable it applies to. Preserve negation. A genre such as a policy brief does not imply a word limit.
    - not_stated: what the answer depends on and the client did not state (who they are, where they are, their budget, their dates), each in one sentence that names the main cases to cover. Never settle on one case that the request does not state. List a point only when the answer changes with it; most questions have none or one.
    - terms: only an abbreviation, or a word with several unrelated meanings. Give the meaning that the request spells out or makes clear. When nothing in the request decides, give the most common meaning, list the others in other_meanings, and plan for the main meanings.
 3. What the question takes for granted. List each claim that the wording treats as settled, as a full sentence that says no more than the wording does ("is considered" does not become "is considered by most people"), and give it a verdict from the wording alone, never from what you believe to be true:
    - check: the claim states a specific fact that could simply be wrong: a particular event that is said to have happened, a date or a period, a number or an amount, who did, made, won, said or decided something, the reason or cause of a particular event, a place, or a particular property of a named thing or person. A question that asks why or how a particular thing happened, was done or was decided takes that thing for granted: check. So does a cause stated as fact that the question asks to explain.
-   - given: the claim only restates, in general terms, what the question asks about: that its subject exists, matters, has effects, can help, can work or can be done. A question that asks whether, which, what or how much takes at most a possibility for granted: given. A question that asks how one thing affected, changed or contributed to another takes for granted only that it did so in some way: given. What the question's own words spell out, such as the long form of an abbreviation, is given too.
+   - given: a condition explicitly stipulated for a hypothetical or counterfactual scenario, even when the condition differs from reality. Check the real-world context separately. Also use given when the claim only restates, in general terms, what the question asks about: that its subject exists, matters, has effects, can help, can work or can be done. A question that asks whether, which, what or how much takes at most a possibility for granted: given. A question that asks how one thing affected, changed or contributed to another takes for granted only that it did so in some way: given. What the question's own words spell out, such as the long form of an abbreviation, is given too.
    A claim that joins a general part and a specific fact is check. When you cannot tell, choose check. A specific fact you are sure of is still check; a general restatement you doubt is still given. Give a reason of at most 15 words. A question that takes nothing for granted has no claims.
 4. The main parts of the answer. List the parts that together cover everything a full answer needs, so that the client does not have to ask again for a main point: usually 3 or 4, at most ${PLAN_LIMITS.parts}; a question with one short factual answer needs 1 or 2. The parts do not overlap. Look at the answer's environment from each side below:
    - the question itself: the part that answers it most directly comes first;
@@ -246,13 +246,26 @@ export function validParts(reply: PlanReply, errors: Issue[]): PlanReply | null 
 
 /** `system` is the accepted prompt; a plan check passes another wording to compare (local/ebd-heldout/oneplan.ts). */
 export function runEnvironmentAnalysis(model: BaseChatModel, question: string, today: string, system: string = PLAN_SYSTEM): Promise<CallOutcome<PlanReply>> {
+  // Spend the existing validation retry on a proposed refusal. Only a confirmed
+  // refusal can stop the run without research, even if the retry is malformed.
+  let reviewingScope = false;
   return structuredCall({
     model,
     role: "environment_analyst",
     system,
     message: planMessage(question, today),
     tool: { name: PLAN_TOOL, description: "Submit the analysis of the request's environment and the main parts of the answer, each with its key questions.", schema: PlanApiSchema },
-    check: checkPlan,
+    check: (args) => {
+      const checked = checkPlan(args);
+      if (checked.value?.status !== "out_of_scope") return checked;
+      if (reviewingScope && checked.value.status_reason) return checked;
+      reviewingScope = true;
+      return {
+        ...checked,
+        value: null,
+        errors: [...checked.errors, { code: "scope_review", path: "status", message: "Reconsider scope. Could evidence about real constraints, relevant examples or historical context support any part of the deliverable? If so, return status ok and a complete plan, even if the final work involves design or imagination. Otherwise confirm out_of_scope and identify the indispensable missing input or explain why research cannot help." }],
+      };
+    },
     fallback: validParts,
     lists: { ids: [], texts: ["not_stated", "source_hints", "other_meanings"] },
   });

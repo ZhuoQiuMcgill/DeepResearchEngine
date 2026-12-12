@@ -16,7 +16,6 @@
 import type { SynthesisInput } from "../../core/index.js";
 import { directiveLines } from "./briefs.js";
 import { assumptionVerdicts, endedByFailures, synthesisQuestions } from "./goals.js";
-import type { Analysis } from "./analysis.js";
 import { eventOf, isCritical, type Conflict, type EbdState, type Goal, type MapEvent } from "./state.js";
 
 const MAX_OUTLINE = 5;
@@ -49,15 +48,6 @@ export const TERMS_LINE =
  */
 export const SOURCES_LINE =
   "Build first on the strongest sources in the notes: official statistics, peer-reviewed studies and primary documents before commentary. Give each figure with its year and what it measures, and say where the evidence is thin or disputed.";
-
-/** Report-format words that limit the length: pages, paragraphs, sentences, a word count, or short, brief, concise. */
-const LENGTH = /\b(?:pages?|paragraphs?|sentences?)\b|\b\d[\d,]*\s*words?\b|\bword (?:limit|count)\b|\b(?:short|brief|briefly|concise|succinct)\b/i;
-
-/** The client's words for a length limit, if a report-format directive sets one (review of 2026-10-21). */
-export function lengthLimit(a: Analysis): string | null {
-  const d = a.client_directives.find((x) => x.kind === "report_format" && LENGTH.test([x.text, ...x.evidence].join(" ")));
-  return d ? (d.evidence[0] ?? d.text) : null;
-}
 
 /** Goals in material order: by the synthesis question they feed, then table order; the rest after. */
 export function materialOrder(state: EbdState): Goal[] {
@@ -245,8 +235,11 @@ export function buildGuidance(state: EbdState): string {
 
   const directives = directiveLines(a, "writer");
   if (directives.length) out.push(`Follow the client's directives:\n${directives.map((d) => `- ${d}`).join("\n")}`);
-  const limit = lengthLimit(a);
-  if (limit) out.push(`The client limits the length ("${limit}"). This comes before everything below: answer the question first, give each disagreement and each gap at most one sentence, and leave out detail the client did not ask for.`);
+  // A format such as "policy brief" or a one-page summary alongside a full
+  // report gives no reason to compress every part of the answer.
+  if (a.client_directives.some((d) => d.kind === "report_format")) {
+    out.push("Apply each format or length requirement only to the deliverable it names. Follow the original request for the exact wording and scope.");
+  }
 
   // Section 34: the reading of the question goes to the writer only when a term has several meanings.
   // Until 2026-11-20 it also went whenever a claim was not supported (section 20); in the final test
