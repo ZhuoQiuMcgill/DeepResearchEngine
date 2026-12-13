@@ -9,7 +9,7 @@
  * 4. On any error, retry once with the previous reply and the numbered errors.
  * 5. If the retry fails too, return the role's fallback from the last valid reply.
  *
- * It serves the environment analyst, the conflict checker and the round analyst.
+ * The answer planner uses the same checks with a single attempt during finalize.
  */
 import { HumanMessage, SystemMessage, type AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";

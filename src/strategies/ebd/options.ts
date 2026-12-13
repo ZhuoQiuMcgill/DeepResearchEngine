@@ -7,14 +7,15 @@
  * `completeMap`, `partQuestions`, `premiseSort`, `premiseRides`, `stepsFirst`, `focusFollowUp`,
  * `leanGuidance`, `mainPartsFirst`, `uncitedParts`, `strictFollowUp` and `extraRound`. On 2026-11-20
  * the two switches `conflicts` and `newGoals`, which turned the conflict checker and the growth of
- * new goals off, went too (design section 39). What is left are limits and three scheduling rules
- * (`premiseFirst`, `reserveFirstTries`, `spread`). No setting turns the conflict checker or the new
- * goals off: the two limits that would do so at 0 start at 1.
+ * new goals off, went too (design section 39). V3 adds a comparison control for the writer input
+ * only. No setting turns the conflict checker or new goals off.
  */
 import { z } from "zod";
 
 export const OptionsSchema = z
   .object({
+    /** Plan the answer at finalize. Disable to reproduce the V2 writer input on the same research. */
+    answerPlanning: z.boolean().default(true),
     /** Briefs per round; the platform runs 4 researchers at a time. */
     maxPerRound: z.number().int().min(1).max(20).default(4),
     /** Goals packed into one brief (D-C). */

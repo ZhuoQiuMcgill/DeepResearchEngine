@@ -7,8 +7,8 @@ main parts a full answer needs, sends one researcher to each part, checks the fi
 for disagreements and for false claims in the question, and researches again only what
 the answer still lacks. A writer then turns the findings into a cited report.
 
-**V1 and V2 are ready for evaluation.** Both are active under the existing `ebd`
-strategy name. Their effects on report quality and cost have yet to be measured.
+**V3 adds answer planning to the existing `ebd` strategy.** Its effect on report
+quality still needs a paired evaluation.
 The [comparison below](#how-it-compares-with-the-baseline) describes the earlier version.
 
 - **V1** accepts researchable proposals, designs and hypothetical scenarios. A proposed
@@ -20,6 +20,10 @@ The [comparison below](#how-it-compares-with-the-baseline) describes the earlier
   evidence that can change an answer or leave a request unanswered. A `supporting`
   question adds explanation or corroboration. An `optional` question adds context
   if time permits. The researcher gets them in that order.
+- **V3** uses the same research decisions, notes and outline as V2. At finalization
+  the strategy model gets one chance to connect the requested deliverables with
+  supported conclusions, contrary findings and qualifications. This adds model
+  latency and tokens. It uses no additional researchers or web calls.
 
 ## Where things are
 
@@ -38,7 +42,7 @@ The [comparison below](#how-it-compares-with-the-baseline) describes the earlier
 | `briefs.ts` | From goals to researcher briefs: who is sent where, with which key questions |
 | `rounds/evidence.ts`, `rounds/conflicts.ts`, `rounds/analyst.ts` | Reading the researchers' notes; the conflict checker; the round analyst |
 | `goals.ts`, `map.ts`, `state.ts`, `analysis.ts` | The goal table and stop rules; the plan's main parts during a run; the state kept between steps |
-| `synthesis.ts` | The writer's input: material, suggested outline, guidance |
+| `synthesis.ts`, `answer-plan.ts` | Writer input and the final answer plan, including links from requirements to findings |
 | `options.ts`, `llm.ts` | The settings; the one helper for model calls with a checked, structured reply |
 | `*.test.ts`, `fixtures.ts` | The tests (no network) |
 | `viewer/` | The run viewer |
@@ -76,8 +80,7 @@ to `local/checks/`.
 
 In an experiment spec, the strategy entry is `"ebd"` or
 `{ "name": "ebd", "label": "ebd-matched", "matchResearchersTo": "baseline" }`, which gives
-EBD the number of researchers the baseline used on the same question. Every comparison
-since 2026-11-19 was run that way.
+EBD the number of researchers the baseline used on the same question.
 
 ## What happens in a run
 
@@ -88,11 +91,12 @@ since 2026-11-19 was run that way.
 | Check | Conflict checker (a model) | Compares the new findings with one another, with the question's claims and with what the key questions take for granted. Marks each disagreement critical or not: critical means the answer changes with the side that is right |
 | Judge | Round analyst (a model) | For each main part, which key questions the findings answer; a verdict on each checked claim; and new goals: a main part of the answer that the findings leave out, or a detail |
 | Decide | Code | A cited answer or refutation resolves an essential question. Any unanswered essential question can trigger a focused follow-up within the remaining budget and attempt limit. Secondary questions alone never trigger a second search. The analyst may still identify missing main parts, claims to check or disagreements that decide a claim. |
-| Write | Writer (the platform) | EBD passes through researcher notes as evidence, and provides a suggested outline, answer requirements, remaining essential gaps, contradicted claims and critical disagreements as guidance. |
+| Plan the answer | EBD | Selects cited findings for each necessary requirement. The model proposes where to deliver the answer, what to conclude, which evidence supports or limits it and what the reader needs to know about uncertainty. |
+| Write | Writer (the platform) | Receives the original question, the unchanged notes and outline, and guidance including the answer plan, remaining gaps, contradicted claims and critical disagreements. |
 
 The model makes narrow judgments (a plan, a list of disagreements, a verdict); code turns
 them into who is sent where and when the run stops. Every reply of a model is checked by
-code and asked again once when it fails the checks.
+code. Research calls can be retried once. The answer planner has one attempt.
 
 ## How a run ends
 
@@ -109,12 +113,12 @@ shown in the viewer.
 
 ## Settings
 
-Set in `--options` or in an experiment spec's strategy entry. All have defaults. They
-are limits and three rules for dividing researchers (`spread`, `premiseFirst`,
-`reserveFirstTries`). No setting turns the conflict checker or the new goals off.
+Set these options in `--options` or in an experiment spec's strategy entry. All have
+defaults. No setting turns the conflict checker or the new goals off.
 
 | Setting | Default | What it changes |
 |---|---|---|
+| `answerPlanning` | true | Enable V3 in `finalize`. Set to `false` for the V2 writer input and no additional strategy call. |
 | `maxPerRound` | 4 | Researchers per round at most |
 | `questionsPerBrief` | 3 | Goals packed into one brief in a round after the first |
 | `spread` | true | Give every researcher of a round a goal of its own where the goals allow it. `false` packs the goals of the first round by the limit above |
@@ -170,15 +174,34 @@ open when research stops is still `assumed`. Check `strategyState.stop` for the 
 and `synthesis.json` for the gaps reported to the writer. When comparing matched
 budgets, a follow-up is possible only if a researcher remains after round one.
 
-For tools that read older records, as of 2026-11-20 the state
-no longer has `map.replaced`, `map.questions` or `extraRoundServed`; the roles of the
-strategy's model calls are `environment_analyst`, `conflict_checker` and `round_analyst`;
-and `synthesis.json` now has an `outline` in most runs. Goals, disagreements, findings and
-the question's claims are recorded as before.
+### Checking V3 on fixed notes
+
+In `synthesis.json`, look for `Answer plan for the requested deliverables` in
+`synthesis.guidance`. Each planned requirement points to numbered note sets and
+the start of the relevant findings. Proposals are guidance. Check the cited notes
+to verify the interpretation. Code checks the references and their scope but
+cannot establish that a conclusion follows from them.
+
+The planner can cite only selected findings present in the writer's material.
+Gaps, failed research and findings flagged as off target or outside the requested
+frame are excluded from that selection. A section with an invalid reference falls
+back to the original requirement. If no section survives, the plan is unavailable,
+or the model call fails, the writer gets the V2 guidance. A failed call or partial
+reply produces a warning on standard error. The planning call occurs
+after the last decision, so `events.jsonl` still contains only research decisions.
+
+For a paired comparison, load the final decision's `strategyState` from a V2 run
+and pass the same state and strategy context to `finalize` twice. Use
+`ebd.create({ answerPlanning: false })` for the control and `ebd.create()` for V3.
+Check the returned `material` and `outline` for equality. Keep the saved
+`synthesis.json` material for both writer calls, including any platform annotations.
+Change only the guidance. Keep the original question, date and writer model fixed.
+Report fallback counts and the extra planning cost. Two fresh research runs can
+produce different notes even on the same question.
 
 ## How it compares with the baseline
 
-These results predate V1 and V2. The [November comparison](evaluation/README.md)
+These results predate V1, V2 and V3. The [November comparison](evaluation/README.md)
 used the same researcher count for both strategies on Claude Haiku 5.5.
 
 | Test | Result, EBD against the baseline |

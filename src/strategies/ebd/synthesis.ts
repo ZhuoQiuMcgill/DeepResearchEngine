@@ -217,7 +217,15 @@ export function criticalForWriter(state: EbdState): Conflict[] {
     .slice(0, MAX_CRITICAL_LINES);
 }
 
-export function buildGuidance(state: EbdState): string {
+/** Keep the same scope in the answer plan, the fallback and the gap list. */
+export function requiredEvents(state: EbdState): MapEvent[] {
+  return (state.map?.events ?? []).filter((e) => {
+    const g = state.goals.find((goal) => goal.id === e.goalId);
+    return g?.need === "necessary" && g.status !== "moot" && !endedByFailures(g);
+  });
+}
+
+export function buildGuidance(state: EbdState, answerPlan?: string): string {
   const a = state.analysis;
   if (a.status === "out_of_scope") {
     // Lab 4 review (2026-10-26): with no material, the writer's usual 3–5 sections became generic advice.
@@ -240,12 +248,10 @@ export function buildGuidance(state: EbdState): string {
 
   // Requirements are instructions, never evidence. The writer still receives
   // only original notes in material, including when a search came up short.
-  const required = (state.map?.events ?? []).filter((e) => {
-    const g = state.goals.find((goal) => goal.id === e.goalId);
-    return g?.need === "necessary" && g.status !== "moot" && !endedByFailures(g);
-  });
+  const required = requiredEvents(state);
   const requirements = required.flatMap((e) => e.requirement ? [`- ${plain(e.requirement)}`] : []);
-  if (requirements.length) out.push(`Answer requirements from the request. Address each using the cited material and respect the original scope. Distinguish evidence from inferences and assumptions.\n${requirements.join("\n")}`);
+  if (answerPlan) out.push(answerPlan);
+  else if (requirements.length) out.push(`Answer requirements from the request. Address each using the cited material and respect the original scope. Distinguish evidence from inferences and assumptions.\n${requirements.join("\n")}`);
   const gaps = required.flatMap((e) => missingEssentials(e).map((p) => `- ${plain(p.text)}`));
   if (gaps.length) out.push(`Evidence may be incomplete for these points. Use any support in the notes, state material limits where relevant and avoid unsupported conclusions.\n${gaps.join("\n")}`);
 

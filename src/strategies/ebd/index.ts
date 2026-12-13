@@ -6,13 +6,11 @@
  * - observe, once per round: map notes to goals and index evidence lines →
  *   conflict checker → round analyst → settle goals, accept new goals, make goals
  *   moot, set which settle goals are necessary → stop rules → rank → pack briefs.
- * - finalize: material grouped by goal, the researched main parts as a suggested outline,
- *   and a short guidance (sections 20 and 34): a claim of the question that the evidence
- *   contradicts, the critical conflicts, and the lines on the main terms and on sources.
+ * - finalize: group material by goal and plan how the evidence addresses the request.
  *
  * The model makes narrow, categorical judgments; code turns them into priorities
- * and stop decisions. Every step records its model calls and code actions in
- * `state.step`, which the run viewer shows (viewer/README.md).
+ * and stop decisions. Research steps are recorded in state.step. The final
+ * answer plan goes to synthesis.json with the rest of the writer input.
  */
 import {
   CONTRACT_VERSION,
@@ -27,6 +25,7 @@ import {
 } from "../../core/index.js";
 import { briefFor, fitBrief, isClaimCheck, pack, partsFirst, questionCount, selectWithReserve, shareChecks, shareRiders, spread, type Selection } from "./briefs.js";
 import { minimalAnalysis } from "./analysis.js";
+import { planAnswer } from "./answer-plan.js";
 import { analysisFromPlan, applyPlan, runEnvironmentAnalysis } from "./environment.js";
 import { endedByFailures, gatesAnswer, goalsFromAnalysis, isComplete, isSaturated, mootDependents, rankReady, releaseWaiting, requeueOrExhaust, treeMetrics, type RoundProgress } from "./goals.js";
 import { mapSummary, missingEssentials } from "./map.js";
@@ -35,7 +34,7 @@ import { acceptProposals, applyJudgments, runRoundAnalyst, servedGoals, verdictS
 import { applyConflicts, resolveClaimChecks, runConflictChecker, settlePriority } from "./rounds/conflicts.js";
 import { readResult } from "./rounds/evidence.js";
 import { eventOf, givenClaims, isPlanned, isSettled, type EbdState, type EvidenceLine, type Goal, type StepLog } from "./state.js";
-import { buildSynthesis } from "./synthesis.js";
+import { buildGuidance, buildSynthesis } from "./synthesis.js";
 
 /** r1-b2 before r1-b10: round, then brief number. */
 export function byBrief(a: string, b: string): number {
@@ -213,8 +212,12 @@ Out of scope: ${a.status_reason ?? ""}` } };
     return this.plan(state, ctx, summary, progress);
   }
 
-  async finalize(state: EbdState, _ctx: StrategyContext): Promise<SynthesisInput> {
-    return buildSynthesis(state);
+  async finalize(state: EbdState, ctx: StrategyContext): Promise<SynthesisInput> {
+    const synthesis = buildSynthesis(state);
+    if (!this.options.answerPlanning || !synthesis.material.length) return synthesis;
+    const plan = await planAnswer(state, synthesis.material, ctx.model);
+    if (plan) synthesis.guidance = buildGuidance(state, plan);
+    return synthesis;
   }
 
   /** Section 11 stop rules, then sections 6 and 7: rank the ready goals and pack them into briefs. */

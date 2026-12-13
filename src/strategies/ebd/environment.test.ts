@@ -421,7 +421,8 @@ describe("answer requirements across rounds", () => {
     const { model } = planner(plan, { conflicts: [] }, reply(1, first), { conflicts: [] }, reply(2, ["met"]));
     const decisions: DecisionRecord[] = [];
     const graph = buildResearchGraph({
-      strategy: create({ maxAttempts }), strategyModel: model, research,
+      // These cases exercise V2 research and gap handling without a final planning call.
+      strategy: create({ maxAttempts, answerPlanning: false }), strategyModel: model, research,
       write: async () => ({ report: "report", diagnostics: [] }),
       limits: { researchersTotal, toolCallsPerResearcher: 12 },
       maxRounds: 6, concurrency: 4, runId: "t", today: TODAY,

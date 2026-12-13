@@ -223,7 +223,7 @@ export type StopKind = "complete" | "saturated" | "budget" | "out_of_scope" | "r
 
 /** One model call of a strategy step, kept for the run viewer and for audits. */
 export type CallRecord = {
-  role: "environment_analyst" | "conflict_checker" | "round_analyst";
+  role: "environment_analyst" | "conflict_checker" | "round_analyst" | "answer_planner";
   attempt: number;
   accepted: boolean;
   errors: Issue[];

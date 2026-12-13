@@ -10,6 +10,7 @@ import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ResearchBrief, ResearchResult } from "../../core/index.js";
 import { buildResearchGraph, initialState, type DecisionRecord } from "../../graph/skeleton.js";
+import { ANSWER_DESCRIPTION, ANSWER_GUIDANCE, ANSWER_LABELS, ANSWER_SYSTEM } from "./answer-plan.js";
 import { PLANNED_PARTS_INSTRUCTION, PLAN_QUESTIONS_INSTRUCTION, VERIFY_INSTRUCTION, partsFirst } from "./briefs.js";
 import { PLAN_SYSTEM, PLAN_TOOL, checkQuestion, type PlanReply } from "./environment.js";
 import ebd from "./index.js";
@@ -74,8 +75,7 @@ describe("a disagreement between sources is reported, not researched again (sect
     expect(() => parseOptions({ maxNewGoalsPerRound: 0 })).toThrow();
     expect(() => parseOptions({ maxDepth: 0 })).toThrow();
     expect(parseOptions({ maxNewGoalsPerRound: 1, maxDepth: 1 })).toMatchObject({ maxNewGoalsPerRound: 1, maxDepth: 1 });
-    // What is left are limits and three scheduling rules, each with a default.
-    expect(parseOptions({})).toMatchObject({ maxPerRound: 4, questionsPerBrief: 3, maxAttempts: 2, spread: true });
+    expect(parseOptions({})).toMatchObject({ maxPerRound: 4, questionsPerBrief: 3, maxAttempts: 2, spread: true, answerPlanning: true });
     expect(parseOptions({ maxPerRound: 3 })).toMatchObject({ maxPerRound: 3 });
   });
 
@@ -454,8 +454,9 @@ describe("EBD prompt fingerprints", () => {
       planner: mark(PLAN_SYSTEM),
       conflictChecker: mark(conflictSystem(true, true)),
       roundAnalyst: mark(analystSystem(true)),
+      answerPlanner: mark([ANSWER_SYSTEM, ANSWER_DESCRIPTION, ANSWER_GUIDANCE, ...ANSWER_LABELS].join("\n")),
       briefs: mark([PLAN_QUESTIONS_INSTRUCTION, VERIFY_INSTRUCTION, PLANNED_PARTS_INSTRUCTION, checkQuestion(["A."]), checkQuestion(["A.", "B."])].join("\n")),
-    }).toEqual({ planner: "67a9cb5fa2229cf9", conflictChecker: "7ff976e186ccf89d", roundAnalyst: "d7bb0aff052349b6", briefs: "685b46f749cd9d47" });
+    }).toEqual({ planner: "67a9cb5fa2229cf9", conflictChecker: "7ff976e186ccf89d", roundAnalyst: "d7bb0aff052349b6", answerPlanner: "fbde2aca82e4d0f6", briefs: "685b46f749cd9d47" });
   });
 
   it("no longer sends the writer the lines that were taken out on 2026-11-20", () => {
